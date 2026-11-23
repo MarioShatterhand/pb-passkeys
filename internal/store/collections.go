@@ -57,8 +57,16 @@ var ErrCollection = errors.New("store: collection problem")
 
 // Names holds the names of the module's collections.
 type Names struct {
-	Credentials string
-	Challenges  string
+	Credentials   string
+	Challenges    string
+	StepUps       string
+	RecoveryCodes string
+	Enrollments   string
+}
+
+// all returns the names in a fixed order.
+func (n Names) all() []string {
+	return []string{n.Credentials, n.Challenges, n.StepUps, n.RecoveryCodes, n.Enrollments}
 }
 
 // newCredentialsCollection builds the collection that holds one record per passkey.
@@ -140,8 +148,11 @@ func newChallengesCollection(name string) *core.Collection {
 // an unrelated collection that happens to have the same name.
 func requiredFields(names Names) map[string][]string {
 	return map[string][]string{
-		names.Credentials: {FieldCollectionRef, FieldRecordRef, FieldCredentialID, FieldPublicKey, FieldSignCount, FieldBackupEligible},
-		names.Challenges:  {FieldChallenge, FieldType, FieldCollectionRef, FieldSessionData, FieldExpiresAt},
+		names.Credentials:   {FieldCollectionRef, FieldRecordRef, FieldCredentialID, FieldPublicKey, FieldSignCount, FieldBackupEligible},
+		names.Challenges:    {FieldChallenge, FieldType, FieldCollectionRef, FieldSessionData, FieldExpiresAt, FieldEnrollmentRef},
+		names.StepUps:       {FieldCollectionRef, FieldRecordRef, FieldCredentialRef, FieldTokenHash, FieldExpiresAt},
+		names.RecoveryCodes: {FieldCollectionRef, FieldRecordRef, FieldSelector, FieldCodeHash},
+		names.Enrollments:   {FieldCollectionRef, FieldRecordRef, FieldTokenHash, FieldPurpose, FieldExpiresAt, FieldAttempts},
 	}
 }
 
@@ -155,7 +166,7 @@ func requiredFields(names Names) map[string][]string {
 func Check(app core.App, names Names) error {
 	var errs []error
 
-	for _, name := range []string{names.Credentials, names.Challenges} {
+	for _, name := range names.all() {
 		collection, err := app.FindCollectionByNameOrId(name)
 		if errors.Is(err, sql.ErrNoRows) {
 			errs = append(errs, fmt.Errorf(

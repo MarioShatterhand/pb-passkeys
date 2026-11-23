@@ -14,7 +14,13 @@ import (
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
 )
 
-var names = store.Names{Credentials: "passkey_credentials", Challenges: "passkey_challenges"}
+var names = store.Names{
+	Credentials:   "passkey_credentials",
+	Challenges:    "passkey_challenges",
+	StepUps:       "passkey_step_ups",
+	RecoveryCodes: "passkey_recovery_codes",
+	Enrollments:   "passkey_enrollments",
+}
 
 // newApp starts an in-process PocketBase with a temporary data directory and
 // an auth collection "members".
@@ -174,7 +180,24 @@ func TestSchemaHasNoPlaintextSecretFields(t *testing.T) {
 			"authenticatorAttachment", "backupEligible", "backupState", "attestationFormat", "name", "lastUsedAt",
 			"created", "updated",
 		},
-		names.Challenges: {"id", "challenge", "type", "collectionRef", "recordRef", "sessionData", "expiresAt", "created"},
+		names.Challenges: {"id", "challenge", "type", "collectionRef", "recordRef", "sessionData", "expiresAt", "created", "enrollmentRef"},
+		names.StepUps:    {"id", "collectionRef", "recordRef", "credentialRef", "tokenHash", "expiresAt", "created"},
+		names.RecoveryCodes: {
+			"id", "collectionRef", "recordRef", "selector", "codeHash", "usedAt", "created",
+		},
+		names.Enrollments: {
+			"id", "collectionRef", "recordRef", "tokenHash", "purpose", "expiresAt", "attempts", "maxAttempts",
+			"revokeExisting", "createdBy", "consumedAt", "revokedAt", "bindToFirstDevice", "bindingHash", "boundAt",
+			"meta", "created", "updated",
+		},
+	}
+
+	// Fields that hold something derived from a secret. Each must be a hash,
+	// named so, and hidden from API responses.
+	hashFields := map[string][]string{
+		names.StepUps:       {"tokenHash"},
+		names.RecoveryCodes: {"codeHash"},
+		names.Enrollments:   {"tokenHash", "bindingHash"},
 	}
 
 	for name, fields := range want {
@@ -192,12 +215,28 @@ func TestSchemaHasNoPlaintextSecretFields(t *testing.T) {
 		}
 
 		for _, field := range got {
-			for _, word := range []string{"token", "secret", "password", "code", "private"} {
-				if strings.Contains(strings.ToLower(field), word) {
+			for _, word := range []string{"token", "secret", "password", "code", "private", "binding"} {
+				if strings.Contains(strings.ToLower(field), word) && !slices.Contains(hashFields[name], field) {
 					t.Errorf("%s has a field named %q; secrets must be stored only as hashes in fields named *Hash", name, field)
 				}
 			}
 		}
+
+		for _, field := range hashFields[name] {
+			f, ok := collection.Fields.GetByName(field).(*core.TextField)
+			if !ok || !f.Hidden || !strings.HasSuffix(field, "Hash") {
+				t.Errorf("%s.%s must be a hidden text field named *Hash", name, field)
+			}
+		}
+	}
+
+	// Application data kept with an enrollment may hold hashes of extra factors.
+	enrollments, err := app.FindCollectionByNameOrId(names.Enrollments)
+	if err != nil {
+		t.Fatalf("enrollments collection: %v", err)
+	}
+	if f, ok := enrollments.Fields.GetByName(store.FieldMeta).(*core.JSONField); !ok || !f.Hidden {
+		t.Error("enrollments.meta must be a hidden JSON field")
 	}
 }
 
@@ -217,8 +256,8 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if n := countRows(t, app, names.Credentials); n != 1 {
 		t.Errorf("credentials after repeated Migrate = %d, want 1", n)
 	}
-	if n := countMigrationRows(t, app); n != 1 {
-		t.Errorf("rows in _migrations for the module = %d, want 1", n)
+	if n := countMigrationRows(t, app); n != 2 {
+		t.Errorf("rows in _migrations for the module = %d, want one per migration, 2", n)
 	}
 }
 
@@ -229,7 +268,10 @@ func TestRenamedCollectionsAreReported(t *testing.T) {
 	app := newMigratedApp(t)
 	defer app.Cleanup()
 
-	renamed := store.Names{Credentials: "pk_credentials", Challenges: "pk_challenges"}
+	renamed := store.Names{
+		Credentials: "pk_credentials", Challenges: "pk_challenges",
+		StepUps: "pk_step_ups", RecoveryCodes: "pk_recovery_codes", Enrollments: "pk_enrollments",
+	}
 
 	if err := store.Migrate(app, renamed); err != nil {
 		t.Fatalf("Migrate with new names: %v", err)
@@ -243,7 +285,10 @@ func TestRenamedCollectionsAreReported(t *testing.T) {
 	if !errors.Is(err, store.ErrCollection) {
 		t.Fatalf("Check error = %v, want ErrCollection", err)
 	}
-	for _, want := range []string{`"pk_credentials" is missing`, `"pk_challenges" is missing`, "fixed after the first start"} {
+	for _, want := range []string{
+		`"pk_credentials" is missing`, `"pk_challenges" is missing`, `"pk_step_ups" is missing`,
+		`"pk_recovery_codes" is missing`, `"pk_enrollments" is missing`, "fixed after the first start",
+	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not contain %q:\n%v", want, err)
 		}
@@ -258,7 +303,7 @@ func TestMigrateAdoptsExistingCollectionsWhenRecordIsLost(t *testing.T) {
 	newCredential(t, app, member, "cred-1")
 
 	// What "migrate history-sync" does to migrations it does not know.
-	if _, err := app.DB().Delete("_migrations", dbx.HashExp{"file": "pb_passkeys_0001_init"}).Execute(); err != nil {
+	if _, err := app.DB().Delete("_migrations", dbx.NewExp("file LIKE 'pb_passkeys_%'")).Execute(); err != nil {
 		t.Fatalf("delete migration record: %v", err)
 	}
 

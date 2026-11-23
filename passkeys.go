@@ -80,10 +80,10 @@ func Register(app core.App, cfg Config) (*Module, error) {
 			return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 		}
 
-		// Expired challenges are already unusable; the job only frees the space.
+		// Expired rows are already unusable; the job only frees the space.
 		cleanup := func() {
-			if _, err := store.DeleteExpiredChallenges(app, names); err != nil {
-				app.Logger().Error("passkeys: cleanup of expired challenges failed", "error", err.Error())
+			if _, err := store.Cleanup(app, names); err != nil {
+				app.Logger().Error("passkeys: cleanup of expired rows failed", "error", err.Error())
 			}
 		}
 		if err := e.App.Cron().Add(cleanupJobID, cleanupSchedule, cleanup); err != nil {
@@ -127,8 +127,11 @@ func newModule(app core.App, cfg Config) (*Module, error) {
 		app: app,
 		cfg: cfg,
 		names: store.Names{
-			Credentials: cfg.Collections.Credentials,
-			Challenges:  cfg.Collections.Challenges,
+			Credentials:   cfg.Collections.Credentials,
+			Challenges:    cfg.Collections.Challenges,
+			StepUps:       cfg.Collections.StepUps,
+			RecoveryCodes: cfg.Collections.RecoveryCodes,
+			Enrollments:   cfg.Collections.Enrollments,
 		},
 		ceremonies:             ceremonies,
 		onRegistrationOptions:  &hook.Hook[*RegistrationOptionsEvent]{},

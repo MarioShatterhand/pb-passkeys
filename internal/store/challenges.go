@@ -21,6 +21,9 @@ const (
 
 	// ChallengeLogin is issued by login/options.
 	ChallengeLogin ChallengeType = "login"
+
+	// ChallengeStepUp is issued by step-up/options.
+	ChallengeStepUp ChallengeType = "step_up"
 )
 
 // Errors returned by [SaveChallenge] and [ConsumeChallenge].
@@ -188,22 +191,5 @@ func CountPendingChallenges(app core.App, names Names) (int, error) {
 // returns how many were removed. Expired challenges are already unusable;
 // this only frees the space.
 func DeleteExpiredChallenges(app core.App, names Names) (int, error) {
-	expired, err := app.FindAllRecords(names.Challenges, dbx.NewExp(
-		"[["+FieldExpiresAt+"]] <= {:now}", dbx.Params{"now": types.NowDateTime().String()},
-	))
-	if err != nil {
-		return 0, fmt.Errorf("store: find expired challenges: %w", err)
-	}
-
-	deleted := 0
-
-	for _, record := range expired {
-		if err := app.Delete(record); err != nil {
-			return deleted, fmt.Errorf("store: delete expired challenge: %w", err)
-		}
-
-		deleted++
-	}
-
-	return deleted, nil
+	return deleteWhereBefore(app, names.Challenges, FieldExpiresAt, time.Now())
 }

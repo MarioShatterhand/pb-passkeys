@@ -342,10 +342,7 @@ func TestStartupFailsWhenOwnCollectionsWereRenamedInConfig(t *testing.T) {
 	app := newTestApp(t)
 
 	// What a first start with the default names leaves behind.
-	if err := store.Migrate(app, store.Names{
-		Credentials: DefaultCredentialsCollection,
-		Challenges:  DefaultChallengesCollection,
-	}); err != nil {
+	if err := store.Migrate(app, mustModule(t, app, testConfig("members")).names); err != nil {
 		t.Fatalf("first start: %v", err)
 	}
 
@@ -381,7 +378,7 @@ func TestStartupSchedulesChallengeCleanup(t *testing.T) {
 		t.Fatalf("startup failed: %v", err)
 	}
 
-	names := store.Names{Credentials: DefaultCredentialsCollection, Challenges: DefaultChallengesCollection}
+	names := mustModule(t, app, testConfig("members")).names
 
 	expired := store.Challenge{
 		Value:         "expired-1",

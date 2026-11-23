@@ -49,7 +49,7 @@ The Go module lives at the repository root so the import path stays short. The T
 ### Integration with PocketBase
 
 - Routes are registered in `app.OnServe().BindFunc(...)` on `se.Router`, the documented way to add custom routes.
-- Collections are created by a Go migration shipped with the module. It runs when the server starts, after the application's own migrations, through PocketBase's migrations runner, and is recorded in the same `_migrations` table under a fixed, unique name (`migratecmd` is not required). The module keeps it in a list of its own rather than in the global `core.AppMigrations`: the migration depends on the configured collection names, which a process-wide list cannot hold per app instance, and a migration in the global list could be reverted with `migrate down`, deleting every registered passkey. The migration does not depend on any application collection. It uses the names from `Config.Collections` at the time it first runs. The names are fixed from then on: the module never renames its collections, and startup fails if a configured collection is missing.
+- Collections are created by a Go migration shipped with the module. It runs when the server starts, after the application's own migrations, through PocketBase's migrations runner, and is recorded in the same `_migrations` table under a fixed, unique name (`migratecmd` is not required). The module keeps it in a list of its own rather than in the global `core.AppMigrations`: the migration depends on the configured collection names, which a process-wide list cannot hold per app instance, and a migration in the global list could be reverted with `migrate down`, deleting every registered passkey. The migration does not depend on any application collection. Each schema version is one migration with its own record: the first creates `passkey_credentials` and `passkey_challenges`, the second creates the step-up, recovery code and enrollment collections and adds `enrollmentRef` to the challenges. A new installation and an upgraded one run the same steps. It uses the names from `Config.Collections` at the time it first runs. The names are fixed from then on: the module never renames its collections, and startup fails if a configured collection is missing.
 - Successful login returns `apis.RecordAuthResponse(e, record, "passkey", meta)`, so PocketBase's `OnRecordAuthRequest` hooks, the collection's `AuthRule`, `_authOrigins` tracking and new-login alerts behave as for built-in methods. If the collection has MFA enabled, PocketBase asks for a second, different method after a passkey login. The module does not change that; because a passkey with user verification is already two factors, MFA should be off for collections that use passkeys.
 - Hook types reuse `github.com/pocketbase/pocketbase/tools/hook`, so the API feels native.
 
@@ -126,12 +126,13 @@ A code has two parts: a short random **selector** used only to find the row, and
 | `attempts`, `maxAttempts` | Failed hook verifications count; reaching the limit revokes the token |
 | `revokeExisting` | On success: delete all credentials and recovery codes and rotate the user's `tokenKey` |
 | `createdBy` | Optional reference for audit |
-| `consumedAt` | Set on success; the row is kept for audit until cleanup |
+| `consumedAt` | Set on success |
+| `revokedAt` | Set when the token is revoked: by the application, or by reaching `maxAttempts` |
 | `bindToFirstDevice` | If true, the token works only in the browser that first used it (see 5.3) |
 | `bindingHash`, `boundAt` | SHA-256 of the binding secret and the time of binding; empty until the first use |
 | `meta` | json, hidden; application data for hooks (e.g. a hash of a phone code) |
 
-No API access. Applications create enrollments through the Go API (`pk.IssueEnrollment`) from their own routes or admin tooling.
+No API access. Applications create enrollments through the Go API (`pk.IssueEnrollment`) from their own routes or admin tooling. A row stays after the token was used, revoked or expired, for audit, and is removed by the cleanup job 30 days after its expiry.
 
 ## 5. Flows
 
