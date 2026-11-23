@@ -49,6 +49,38 @@ const (
 	SignCountIgnore
 )
 
+// StepUpDelete says whether deleting a passkey needs a fresh passkey assertion.
+type StepUpDelete int
+
+const (
+	// StepUpDeleteOff lets users delete passkeys through the collection API
+	// without step-up. It is the default.
+	StepUpDeleteOff StepUpDelete = iota
+
+	// StepUpDeleteAnyCredential requires a step-up by any passkey of the user.
+	StepUpDeleteAnyCredential
+
+	// StepUpDeleteOtherCredential requires a step-up by a passkey other than
+	// the one being deleted, which also proves that another passkey works.
+	StepUpDeleteOtherCredential
+)
+
+// PasswordlessMode says what the module does at startup about other ways to
+// sign in to the configured collections.
+type PasswordlessMode int
+
+const (
+	// PasswordlessOff makes no checks. It is the default.
+	PasswordlessOff PasswordlessMode = iota
+
+	// PasswordlessWarn logs a warning when a configured collection still
+	// allows password or one-time-password sign-in.
+	PasswordlessWarn
+
+	// PasswordlessEnforce refuses to start in that case.
+	PasswordlessEnforce
+)
+
 // COSE algorithm identifiers accepted in [Config.Algorithms].
 const (
 	AlgES256 = -7   // ECDSA with P-256 and SHA-256
@@ -65,10 +97,29 @@ const (
 	DefaultRoutePrefix           = "/api/passkeys"
 	DefaultCredentialsCollection = "passkey_credentials"
 	DefaultChallengesCollection  = "passkey_challenges"
+
+	DefaultStepUpTTL               = 5 * time.Minute
+	DefaultRecoveryCodeCount       = 8
+	DefaultRecoveryEnrollmentTTL   = 15 * time.Minute
+	DefaultMaxConcurrentHashes     = 2
+	DefaultEnrollmentTTL           = 24 * time.Hour
+	DefaultEnrollmentMaxAttempts   = 3
+	DefaultStepUpsCollection       = "passkey_step_ups"
+	DefaultRecoveryCodesCollection = "passkey_recovery_codes"
+	DefaultEnrollmentsCollection   = "passkey_enrollments"
 )
 
-// maxChallengeTTL bounds how long a ceremony may stay open.
-const maxChallengeTTL = time.Hour
+// Upper bounds for lifetimes and counts. They keep a typo from turning a
+// short-lived secret into a long-lived one.
+const (
+	maxChallengeTTL          = time.Hour
+	maxStepUpTTL             = time.Hour
+	maxRecoveryEnrollmentTTL = 24 * time.Hour
+	maxEnrollmentTTL         = 30 * 24 * time.Hour
+	maxRecoveryCodeCount     = 32
+	maxEnrollmentAttempts    = 20
+	maxConcurrentHashesLimit = 64
+)
 
 // androidOriginPrefix marks the origin an Android app sends through Credential Manager.
 const androidOriginPrefix = "android:apk-key-hash:"
@@ -89,6 +140,66 @@ type CollectionNames struct {
 
 	// Challenges stores the server-side state of ceremonies in progress. Default "passkey_challenges".
 	Challenges string
+
+	// StepUps stores step-up tokens, hashed. Default "passkey_step_ups".
+	StepUps string
+
+	// RecoveryCodes stores recovery codes, hashed. Default "passkey_recovery_codes".
+	RecoveryCodes string
+
+	// Enrollments stores enrollment tokens, hashed. Default "passkey_enrollments".
+	Enrollments string
+}
+
+// StepUpConfig configures step-up: a fresh passkey assertion by a signed-in
+// user before a sensitive action. Generating recovery codes always needs it.
+type StepUpConfig struct {
+	// TTL is how long a step-up token is valid. Default 5 minutes, at most 1 hour.
+	TTL time.Duration
+
+	// SkipForNewCredential lets a user who already has a passkey add another
+	// one without step-up. The default (false) requires step-up, so that a
+	// stolen session token is not enough to add a passkey. A user's first
+	// passkey never needs step-up.
+	SkipForNewCredential bool
+
+	// ForCredentialDelete says whether deleting a passkey needs step-up.
+	// Default [StepUpDeleteOff].
+	ForCredentialDelete StepUpDelete
+}
+
+// RecoveryCodesConfig configures one-time recovery codes.
+type RecoveryCodesConfig struct {
+	// Enabled turns the recovery code routes on. Default false.
+	Enabled bool
+
+	// Count is the number of codes in a set. Default 8, at most 32.
+	Count int
+
+	// EnrollmentTTL is the lifetime of the enrollment token a redeemed code
+	// is exchanged for. Default 15 minutes, at most 24 hours.
+	EnrollmentTTL time.Duration
+
+	// MaxConcurrentHashes caps how many recovery codes are verified at the
+	// same time in the whole process. Each verification holds tens of
+	// megabytes of memory for a moment. Default 2.
+	MaxConcurrentHashes int
+}
+
+// EnrollmentConfig holds the defaults for enrollment tokens issued through
+// the Go API.
+type EnrollmentConfig struct {
+	// DefaultTTL is the lifetime of a token that does not set its own.
+	// Default 24 hours, at most 30 days.
+	DefaultTTL time.Duration
+
+	// DefaultMaxAttempts is how many failed verifications by the application
+	// revoke a token that does not set its own limit. Default 3.
+	DefaultMaxAttempts int
+
+	// BindToFirstDevice is the default for tokens that do not say whether
+	// they are bound to the first browser that uses them. Default false.
+	BindToFirstDevice bool
 }
 
 // Config configures the module. Only the relying party fields and
@@ -153,6 +264,20 @@ type Config struct {
 
 	// Collections names the module's own collections.
 	Collections CollectionNames
+
+	// StepUp configures the fresh assertion required before sensitive actions.
+	StepUp StepUpConfig
+
+	// RecoveryCodes configures one-time recovery codes.
+	RecoveryCodes RecoveryCodesConfig
+
+	// Enrollment holds the defaults for enrollment tokens.
+	Enrollment EnrollmentConfig
+
+	// Passwordless says what to do at startup when a configured collection
+	// still allows password or one-time-password sign-in. The module never
+	// changes a collection's auth settings itself. Default [PasswordlessOff].
+	Passwordless PasswordlessMode
 }
 
 // withDefaults returns a copy of c with defaults applied and values normalized.
@@ -189,6 +314,33 @@ func (c Config) withDefaults() Config {
 	}
 	if c.Collections.Challenges == "" {
 		c.Collections.Challenges = DefaultChallengesCollection
+	}
+	if c.Collections.StepUps == "" {
+		c.Collections.StepUps = DefaultStepUpsCollection
+	}
+	if c.Collections.RecoveryCodes == "" {
+		c.Collections.RecoveryCodes = DefaultRecoveryCodesCollection
+	}
+	if c.Collections.Enrollments == "" {
+		c.Collections.Enrollments = DefaultEnrollmentsCollection
+	}
+	if c.StepUp.TTL == 0 {
+		c.StepUp.TTL = DefaultStepUpTTL
+	}
+	if c.RecoveryCodes.Count == 0 {
+		c.RecoveryCodes.Count = DefaultRecoveryCodeCount
+	}
+	if c.RecoveryCodes.EnrollmentTTL == 0 {
+		c.RecoveryCodes.EnrollmentTTL = DefaultRecoveryEnrollmentTTL
+	}
+	if c.RecoveryCodes.MaxConcurrentHashes == 0 {
+		c.RecoveryCodes.MaxConcurrentHashes = DefaultMaxConcurrentHashes
+	}
+	if c.Enrollment.DefaultTTL == 0 {
+		c.Enrollment.DefaultTTL = DefaultEnrollmentTTL
+	}
+	if c.Enrollment.DefaultMaxAttempts == 0 {
+		c.Enrollment.DefaultMaxAttempts = DefaultEnrollmentMaxAttempts
 	}
 
 	return c
@@ -277,7 +429,38 @@ func (c Config) validate() error {
 		fail("RoutePrefix: %q must start with \"/\", have no trailing \"/\" and use only letters, digits, \"-\" and \"_\"", c.RoutePrefix)
 	}
 
-	own := []string{c.Collections.Credentials, c.Collections.Challenges}
+	if c.StepUp.TTL < 0 || c.StepUp.TTL > maxStepUpTTL {
+		fail("StepUp.TTL: %s is out of range (0, %s]", c.StepUp.TTL, maxStepUpTTL)
+	}
+	if c.StepUp.ForCredentialDelete < StepUpDeleteOff || c.StepUp.ForCredentialDelete > StepUpDeleteOtherCredential {
+		fail("StepUp.ForCredentialDelete: unknown value %d", c.StepUp.ForCredentialDelete)
+	}
+
+	if c.RecoveryCodes.Count < 0 || c.RecoveryCodes.Count > maxRecoveryCodeCount {
+		fail("RecoveryCodes.Count: %d is out of range [1, %d]", c.RecoveryCodes.Count, maxRecoveryCodeCount)
+	}
+	if c.RecoveryCodes.EnrollmentTTL < 0 || c.RecoveryCodes.EnrollmentTTL > maxRecoveryEnrollmentTTL {
+		fail("RecoveryCodes.EnrollmentTTL: %s is out of range (0, %s]", c.RecoveryCodes.EnrollmentTTL, maxRecoveryEnrollmentTTL)
+	}
+	if c.RecoveryCodes.MaxConcurrentHashes < 0 || c.RecoveryCodes.MaxConcurrentHashes > maxConcurrentHashesLimit {
+		fail("RecoveryCodes.MaxConcurrentHashes: %d is out of range [1, %d]", c.RecoveryCodes.MaxConcurrentHashes, maxConcurrentHashesLimit)
+	}
+
+	if c.Enrollment.DefaultTTL < 0 || c.Enrollment.DefaultTTL > maxEnrollmentTTL {
+		fail("Enrollment.DefaultTTL: %s is out of range (0, %s]", c.Enrollment.DefaultTTL, maxEnrollmentTTL)
+	}
+	if c.Enrollment.DefaultMaxAttempts < 0 || c.Enrollment.DefaultMaxAttempts > maxEnrollmentAttempts {
+		fail("Enrollment.DefaultMaxAttempts: %d is out of range [1, %d]", c.Enrollment.DefaultMaxAttempts, maxEnrollmentAttempts)
+	}
+
+	if c.Passwordless < PasswordlessOff || c.Passwordless > PasswordlessEnforce {
+		fail("Passwordless: unknown value %d", c.Passwordless)
+	}
+
+	own := []string{
+		c.Collections.Credentials, c.Collections.Challenges,
+		c.Collections.StepUps, c.Collections.RecoveryCodes, c.Collections.Enrollments,
+	}
 	for _, name := range own {
 		switch {
 		case !collectionNameRegex.MatchString(name):

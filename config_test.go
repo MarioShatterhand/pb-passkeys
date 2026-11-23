@@ -51,6 +51,22 @@ func TestConfigDefaults(t *testing.T) {
 	if cfg.Collections.Credentials != "passkey_credentials" || cfg.Collections.Challenges != "passkey_challenges" {
 		t.Errorf("Collections = %+v, want the default names", cfg.Collections)
 	}
+	if cfg.Collections.StepUps != "passkey_step_ups" || cfg.Collections.RecoveryCodes != "passkey_recovery_codes" || cfg.Collections.Enrollments != "passkey_enrollments" {
+		t.Errorf("Collections = %+v, want the default names", cfg.Collections)
+	}
+
+	if cfg.StepUp.TTL != 5*time.Minute || cfg.StepUp.SkipForNewCredential || cfg.StepUp.ForCredentialDelete != StepUpDeleteOff {
+		t.Errorf("StepUp = %+v, want 5m, step-up required for a new credential, and no step-up for delete", cfg.StepUp)
+	}
+	if cfg.RecoveryCodes.Enabled || cfg.RecoveryCodes.Count != 8 || cfg.RecoveryCodes.EnrollmentTTL != 15*time.Minute || cfg.RecoveryCodes.MaxConcurrentHashes != 2 {
+		t.Errorf("RecoveryCodes = %+v, want disabled, 8 codes, 15m and 2 concurrent hashes", cfg.RecoveryCodes)
+	}
+	if cfg.Enrollment.DefaultTTL != 24*time.Hour || cfg.Enrollment.DefaultMaxAttempts != 3 || cfg.Enrollment.BindToFirstDevice {
+		t.Errorf("Enrollment = %+v, want 24h, 3 attempts and no binding", cfg.Enrollment)
+	}
+	if cfg.Passwordless != PasswordlessOff {
+		t.Errorf("Passwordless = %d, want PasswordlessOff", cfg.Passwordless)
+	}
 }
 
 func TestConfigTimeoutDefaultFollowsShortChallengeTTL(t *testing.T) {
@@ -99,6 +115,19 @@ func TestConfigAccepted(t *testing.T) {
 		{"custom collection names", func(c *Config) { c.Collections = CollectionNames{Credentials: "pk_creds", Challenges: "pk_chals"} }},
 		{"timeout equal to challenge TTL", func(c *Config) { c.ChallengeTTL = time.Minute; c.Timeout = time.Minute }},
 		{"surrounding spaces in RPID", func(c *Config) { c.RPID = " example.com " }},
+		{"step-up settings", func(c *Config) {
+			c.StepUp = StepUpConfig{TTL: time.Minute, SkipForNewCredential: true, ForCredentialDelete: StepUpDeleteOtherCredential}
+		}},
+		{"recovery codes enabled", func(c *Config) {
+			c.RecoveryCodes = RecoveryCodesConfig{Enabled: true, Count: 12, EnrollmentTTL: time.Hour, MaxConcurrentHashes: 4}
+		}},
+		{"enrollment settings", func(c *Config) {
+			c.Enrollment = EnrollmentConfig{DefaultTTL: 7 * 24 * time.Hour, DefaultMaxAttempts: 1, BindToFirstDevice: true}
+		}},
+		{"passwordless enforce", func(c *Config) { c.Passwordless = PasswordlessEnforce }},
+		{"all own collections renamed", func(c *Config) {
+			c.Collections = CollectionNames{Credentials: "pk_a", Challenges: "pk_b", StepUps: "pk_c", RecoveryCodes: "pk_d", Enrollments: "pk_e"}
+		}},
 	}
 
 	for _, tt := range tests {
@@ -177,6 +206,25 @@ func TestConfigRejected(t *testing.T) {
 		{"invalid own collection name", func(c *Config) { c.Collections.Challenges = "passkey-challenges" }, "is not a valid collection name"},
 		{"same name for both collections", func(c *Config) { c.Collections = CollectionNames{Credentials: "pk", Challenges: "PK"} }, "used for more than one collection"},
 		{"own collection equal to auth collection", func(c *Config) { c.Collections.Credentials = "users" }, "is also listed in AuthCollections"},
+		{"new collection with a default name of another", func(c *Config) { c.Collections.StepUps = "passkey_enrollments" }, "used for more than one collection"},
+		{"invalid enrollments collection name", func(c *Config) { c.Collections.Enrollments = "passkey enrollments" }, "is not a valid collection name"},
+		{"recovery codes collection equal to auth collection", func(c *Config) { c.Collections.RecoveryCodes = "Users" }, "is also listed in AuthCollections"},
+
+		// Step-up, recovery codes, enrollment, passwordless.
+		{"negative step-up TTL", func(c *Config) { c.StepUp.TTL = -time.Second }, "StepUp.TTL:"},
+		{"step-up TTL above the maximum", func(c *Config) { c.StepUp.TTL = 2 * time.Hour }, "StepUp.TTL:"},
+		{"unknown step-up delete mode", func(c *Config) { c.StepUp.ForCredentialDelete = 9 }, "StepUp.ForCredentialDelete: unknown value 9"},
+		{"negative recovery code count", func(c *Config) { c.RecoveryCodes.Count = -1 }, "RecoveryCodes.Count:"},
+		{"too many recovery codes", func(c *Config) { c.RecoveryCodes.Count = 33 }, "RecoveryCodes.Count:"},
+		{"recovery enrollment TTL above the maximum", func(c *Config) { c.RecoveryCodes.EnrollmentTTL = 25 * time.Hour }, "RecoveryCodes.EnrollmentTTL:"},
+		{"negative recovery enrollment TTL", func(c *Config) { c.RecoveryCodes.EnrollmentTTL = -time.Minute }, "RecoveryCodes.EnrollmentTTL:"},
+		{"negative concurrent hashes", func(c *Config) { c.RecoveryCodes.MaxConcurrentHashes = -1 }, "RecoveryCodes.MaxConcurrentHashes:"},
+		{"too many concurrent hashes", func(c *Config) { c.RecoveryCodes.MaxConcurrentHashes = 65 }, "RecoveryCodes.MaxConcurrentHashes:"},
+		{"enrollment TTL above the maximum", func(c *Config) { c.Enrollment.DefaultTTL = 31 * 24 * time.Hour }, "Enrollment.DefaultTTL:"},
+		{"negative enrollment TTL", func(c *Config) { c.Enrollment.DefaultTTL = -time.Hour }, "Enrollment.DefaultTTL:"},
+		{"negative enrollment attempts", func(c *Config) { c.Enrollment.DefaultMaxAttempts = -1 }, "Enrollment.DefaultMaxAttempts:"},
+		{"too many enrollment attempts", func(c *Config) { c.Enrollment.DefaultMaxAttempts = 21 }, "Enrollment.DefaultMaxAttempts:"},
+		{"unknown passwordless mode", func(c *Config) { c.Passwordless = 5 }, "Passwordless: unknown value 5"},
 	}
 
 	for _, tt := range tests {

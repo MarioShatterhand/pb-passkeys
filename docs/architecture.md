@@ -137,7 +137,7 @@ No API access. Applications create enrollments through the Go API (`pk.IssueEnro
 
 ### 5.1 Registration (signed-in user adds a passkey)
 
-1. `POST .../register/options` with the user's PocketBase token (and a `stepUpToken` when `Config.StepUp.ForNewCredential` is on and the user already has a credential). The module checks the credential limit, creates a challenge, and returns `PublicKeyCredentialCreationOptions` with `excludeCredentials` set to the user's existing credentials.
+1. `POST .../register/options` with the user's PocketBase token (and a `stepUpToken` when the user already has a credential, unless `Config.StepUp.SkipForNewCredential` is set). The module checks the credential limit, creates a challenge, and returns `PublicKeyCredentialCreationOptions` with `excludeCredentials` set to the user's existing credentials.
 2. Browser calls `navigator.credentials.create()`.
 3. `POST .../register/verify` with the response. go-webauthn verifies origin, RP ID hash, challenge, flags and attestation. The module rejects a `credentialId` that already exists, stores the credential and fires `OnCredentialRegistered`.
 

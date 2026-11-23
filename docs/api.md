@@ -27,7 +27,7 @@ pk := passkeys.MustRegister(app, passkeys.Config{
 	// Step-up (fresh passkey assertion before sensitive actions)
 	StepUp: passkeys.StepUpConfig{
 		TTL:              5 * time.Minute,         // lifetime of a stepUpToken
-		ForNewCredential: true,                    // require step-up to add a credential when one already exists
+		SkipForNewCredential: false,               // false (default): adding a passkey when one exists needs step-up
 		ForCredentialDelete: passkeys.StepUpDeleteOff, // Off (default) | AnyCredential | OtherCredential
 	},
 
@@ -38,7 +38,7 @@ pk := passkeys.MustRegister(app, passkeys.Config{
 
 	// Recovery
 	RecoveryCodes: passkeys.RecoveryCodesConfig{
-		Enabled: true,
+		Enabled: true,                             // default false
 		Count:   8,
 		EnrollmentTTL: 15 * time.Minute,           // token returned after redeeming a code
 		MaxConcurrentHashes: 2,                    // global cap on parallel Argon2id verifications
@@ -70,10 +70,12 @@ Validation happens in two steps. Every error wraps `passkeys.ErrInvalidConfig` a
 Startup fails, when the server begins to serve and after migrations ran, for everything that needs the database:
 
 - a configured auth collection does not exist, is not an auth collection, or is the superusers collection given by ID;
-- `Passwordless: Enforce` and password or OTP auth is enabled on a configured collection (0.2);
+- `Passwordless: Enforce` and password or one-time-password sign-in is enabled on a configured collection (`Warn` only logs it; OAuth2 is not checked);
 - one of the module's own collections (`Collections`) is missing, which happens when the names were changed after the first start.
 
-The configuration block above shows the full design. Version 0.1 implements the relying party fields, `AuthCollections`, the ceremony policy, `MaxPendingChallenges`, the credential settings, `RoutePrefix` and `Collections`; `StepUp`, `RecoveryCodes`, `Enrollment` and `Passwordless` arrive in 0.2.
+The configuration block above shows the full design. All of its fields are accepted and validated. The relying party fields, `AuthCollections`, the ceremony policy, `MaxPendingChallenges`, the credential settings, `RoutePrefix`, `Collections` and `Passwordless` are in effect; `StepUp`, `RecoveryCodes` and `Enrollment` take effect as their routes are added during 0.2.
+
+Lifetimes and counts have upper bounds, so that a typo cannot turn a short-lived secret into a long-lived one: `StepUp.TTL` at most 1 hour, `RecoveryCodes.EnrollmentTTL` at most 24 hours, `Enrollment.DefaultTTL` at most 30 days, `RecoveryCodes.Count` at most 32, `Enrollment.DefaultMaxAttempts` at most 20.
 
 It logs a warning, without failing, when a configured auth collection has PocketBase MFA enabled (a passkey login would then require a second method), and when PocketBase rate limiting is off or has no rule that covers `RoutePrefix`.
 
@@ -130,7 +132,7 @@ Independent of per-IP limits, two global caps protect the server from distribute
 
 ### Step-up
 
-Sensitive actions require a fresh passkey assertion: generating recovery codes always, adding a credential when one already exists if `StepUp.ForNewCredential` is on (default), and deleting a credential if `StepUp.ForCredentialDelete` is `AnyCredential` or `OtherCredential`. With `OtherCredential`, the assertion must come from a credential other than the one being deleted. The client calls `step-up/options` and `step-up/verify` with the user's token and passes the resulting one-time `stepUpToken` in the body of the sensitive request. The step-up assertion must come from a credential of the same signed-in user. PocketBase JWTs carry only `exp`, no issued-at claim, so the module cannot use token age for "recent login" checks.
+Sensitive actions require a fresh passkey assertion: generating recovery codes always, adding a credential when one already exists unless `StepUp.SkipForNewCredential` is set, and deleting a credential if `StepUp.ForCredentialDelete` is `AnyCredential` or `OtherCredential`. With `OtherCredential`, the assertion must come from a credential other than the one being deleted. The client calls `step-up/options` and `step-up/verify` with the user's token and passes the resulting one-time `stepUpToken` in the body of the sensitive request. The step-up assertion must come from a credential of the same signed-in user. PocketBase JWTs carry only `exp`, no issued-at claim, so the module cannot use token age for "recent login" checks.
 
 ## 3. Go API
 

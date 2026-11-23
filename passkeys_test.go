@@ -426,3 +426,95 @@ func mustModule(t *testing.T, app core.App, cfg Config) *Module {
 
 	return m
 }
+
+// setSignIn switches password and one-time-password sign-in of the members collection.
+func setSignIn(t *testing.T, app core.App, password, otp bool) {
+	t.Helper()
+
+	members, err := app.FindCollectionByNameOrId("members")
+	if err != nil {
+		t.Fatalf("find members: %v", err)
+	}
+
+	members.PasswordAuth.Enabled = password
+	members.OTP.Enabled = otp
+
+	if err := app.Save(members); err != nil {
+		t.Fatalf("save members: %v", err)
+	}
+}
+
+func TestPasswordlessMode(t *testing.T) {
+	tests := []struct {
+		name          string
+		mode          PasswordlessMode
+		password, otp bool
+		wantStartErr  string // substring of the startup error; empty for a clean start
+		wantWarning   string // substring of a startup warning; empty for none about sign-in
+	}{
+		{name: "off ignores password sign-in", mode: PasswordlessOff, password: true, otp: true},
+		{name: "warn about password", mode: PasswordlessWarn, password: true, wantWarning: "still allows sign-in by password although"},
+		{name: "warn about one-time password", mode: PasswordlessWarn, otp: true, wantWarning: "still allows sign-in by one-time password although"},
+		{name: "warn about both", mode: PasswordlessWarn, password: true, otp: true, wantWarning: "sign-in by password and one-time password"},
+		{name: "warn is silent when both are off", mode: PasswordlessWarn},
+		{name: "enforce refuses password", mode: PasswordlessEnforce, password: true, wantStartErr: `collection "members" still allows sign-in by password;`},
+		{name: "enforce refuses one-time password", mode: PasswordlessEnforce, otp: true, wantStartErr: "still allows sign-in by one-time password;"},
+		{name: "enforce refuses both", mode: PasswordlessEnforce, password: true, otp: true, wantStartErr: "sign-in by password and one-time password;"},
+		{name: "enforce starts when both are off", mode: PasswordlessEnforce},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := newTestApp(t)
+			setSignIn(t, app, tt.password, tt.otp)
+			setRateLimits(t, app, true, core.RateLimitRule{Label: "/api/", MaxRequests: 100, Duration: 60})
+
+			cfg := testConfig("members")
+			cfg.Passwordless = tt.mode
+
+			if _, err := Register(app, cfg); err != nil {
+				t.Fatalf("Register: %v", err)
+			}
+
+			err := serve(app)
+
+			switch {
+			case tt.wantStartErr == "" && err != nil:
+				t.Fatalf("startup failed: %v", err)
+			case tt.wantStartErr != "" && err == nil:
+				t.Fatal("startup succeeded, want an error")
+			case tt.wantStartErr != "":
+				if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), tt.wantStartErr) {
+					t.Errorf("error = %v, want ErrInvalidConfig containing %q", err, tt.wantStartErr)
+				}
+
+				return
+			}
+
+			warnings := mustModule(t, app, cfg).startupWarnings(app)
+
+			var about []string
+			for _, w := range warnings {
+				if strings.Contains(w, "sign-in") {
+					about = append(about, w)
+				}
+			}
+
+			switch {
+			case tt.wantWarning == "" && len(about) > 0:
+				t.Errorf("unexpected warnings: %q", about)
+			case tt.wantWarning != "" && (len(about) != 1 || !strings.Contains(about[0], tt.wantWarning)):
+				t.Errorf("warnings = %q, want one containing %q", about, tt.wantWarning)
+			}
+
+			// The module reports; it never changes the collection.
+			members, err := app.FindCollectionByNameOrId("members")
+			if err != nil {
+				t.Fatalf("find members: %v", err)
+			}
+			if members.PasswordAuth.Enabled != tt.password || members.OTP.Enabled != tt.otp {
+				t.Errorf("the module changed the collection's sign-in settings")
+			}
+		})
+	}
+}

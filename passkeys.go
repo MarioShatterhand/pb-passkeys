@@ -180,6 +180,12 @@ func (m *Module) checkCollections(app core.App) error {
 		case collection.Name == core.CollectionNameSuperusers:
 			// Reached when the collection was given by ID instead of by name.
 			errs = append(errs, fmt.Errorf("AuthCollections: %q is the superusers collection, which is not allowed", name))
+		case m.cfg.Passwordless == PasswordlessEnforce && len(otherSignInMethods(collection)) > 0:
+			//nolint:staticcheck // the message starts with the name of the Config field, like every other configuration error
+			errs = append(errs, fmt.Errorf(
+				"Passwordless: collection %q still allows sign-in by %s; turn it off in the collection's settings or use PasswordlessWarn",
+				collection.Name, strings.Join(otherSignInMethods(collection), " and "),
+			))
 		}
 	}
 
@@ -199,6 +205,13 @@ func (m *Module) startupWarnings(app core.App) []string {
 		collection, err := app.FindCollectionByNameOrId(name)
 		if err != nil {
 			continue
+		}
+
+		if methods := otherSignInMethods(collection); m.cfg.Passwordless == PasswordlessWarn && len(methods) > 0 {
+			warnings = append(warnings, fmt.Sprintf(
+				"collection %q still allows sign-in by %s although passwordless mode is requested",
+				collection.Name, strings.Join(methods, " and "),
+			))
 		}
 
 		if collection.MFA.Enabled {
@@ -226,6 +239,22 @@ func (m *Module) startupWarnings(app core.App) []string {
 	}
 
 	return warnings
+}
+
+// otherSignInMethods lists the knowledge-based sign-in methods a collection
+// still has enabled. Passwordless mode is about these two; OAuth2 is a
+// separate decision of the application and is left alone.
+func otherSignInMethods(collection *core.Collection) []string {
+	var methods []string
+
+	if collection.PasswordAuth.Enabled {
+		methods = append(methods, "password")
+	}
+	if collection.OTP.Enabled {
+		methods = append(methods, "one-time password")
+	}
+
+	return methods
 }
 
 // rateLimitCovers reports whether at least one rule applies to routes under prefix.
