@@ -73,7 +73,7 @@ Startup fails, when the server begins to serve and after migrations ran, for eve
 - `Passwordless: Enforce` and password or one-time-password sign-in is enabled on a configured collection (`Warn` only logs it; OAuth2 is not checked);
 - one of the module's own collections (`Collections`) is missing, which happens when the names were changed after the first start.
 
-The configuration block above shows the full design. All of its fields are accepted and validated. The relying party fields, `AuthCollections`, the ceremony policy, `MaxPendingChallenges`, the credential settings, `RoutePrefix`, `Collections` and `Passwordless` are in effect; `StepUp`, `RecoveryCodes` and `Enrollment` take effect as their routes are added during 0.2.
+The configuration block above shows the full design. All of its fields are accepted and validated. The relying party fields, `AuthCollections`, the ceremony policy, `MaxPendingChallenges`, the credential settings, `RoutePrefix`, `Collections` and `Passwordless` are in effect; `Enrollment.DefaultTTL` and `Enrollment.DefaultMaxAttempts` are in effect; `Enrollment.BindToFirstDevice`, `StepUp` and `RecoveryCodes` take effect as their routes are added during 0.2.
 
 Lifetimes and counts have upper bounds, so that a typo cannot turn a short-lived secret into a long-lived one: `StepUp.TTL` at most 1 hour, `RecoveryCodes.EnrollmentTTL` at most 24 hours, `Enrollment.DefaultTTL` at most 30 days, `RecoveryCodes.Count` at most 32, `Enrollment.DefaultMaxAttempts` at most 20.
 
@@ -89,11 +89,13 @@ Request and response shapes of the ceremony routes:
 
 - `*/options` routes answer with the bare options object (`PublicKeyCredentialCreationOptions` or `PublicKeyCredentialRequestOptions` in JSON form), ready for `PublicKeyCredential.parseCreationOptionsFromJSON()` / `parseRequestOptionsFromJSON()`.
 - `*/verify` routes take `{ "credential": <PublicKeyCredential.toJSON()>, ... }`. The wrapper leaves room for the fields that travel with the response: `name` (an optional label, at most 64 characters) on registration, and tokens in later versions. The server finds the ceremony by the challenge inside the credential's client data, so there is no ceremony ID to pass around.
-- `register/verify` answers with the new record of `passkey_credentials`, as the collection API would return it.
+- `register/verify` answers with the new record of `passkey_credentials`, as the collection API would return it. When the registration was made with an enrollment token, the answer is the standard PocketBase auth response instead (`{ token, record }`), so the user is signed in.
+- With an enrollment token, `register/options` takes `{ "enrollmentToken": "...", "extra": { ... } }` and `register/verify` takes `enrollmentToken` next to `credential`. No `Authorization` header is needed; if one is sent it is ignored. `extra` is optional and is handed to `OnEnrollmentVerify`.
+- `enrollment/status` takes `{ "token": "..." }` and answers 200 with `{ "valid": true, "purpose": "...", "expiresAt": "..." }`, or with exactly `{ "valid": false }` for every token that cannot be used.
 
 Status codes of the login routes: 404 for a collection that has no passkey routes, 429 when too many ceremonies are pending, and one generic 400 (`Failed to authenticate.`) for every failed login, whatever the reason. After a valid assertion the answer is PocketBase's own: 200 with the standard auth response, 403 when the record does not satisfy the collection's auth rule, or 401 with an `mfaId` when the collection has MFA enabled.
 
-Status codes of the registration routes: 401 without a token, 403 for a token of another collection (including superusers), 404 for a collection that has no passkey routes, 429 when too many ceremonies are pending, and one generic 400 for every refused response.
+Status codes of the registration routes: 401 without a token, 403 for a token of another collection (including superusers), 404 for a collection that has no passkey routes, 429 when too many ceremonies are pending, and one generic 400 (`Failed to register the passkey.`) for every refused response. A request with an enrollment token gets that same 400 whether the token is unknown, expired, used, revoked, issued for another collection, or refused by `OnEnrollmentVerify`. After a successful enrollment the answer is PocketBase's own, as after a login: 200, 403 when the record does not satisfy the collection's auth rule, or 401 with an `mfaId` when the collection has MFA enabled (the passkey is registered and the token used up in all three cases).
 
 Secrets (enrollment tokens, binding secrets, step-up tokens, recovery codes) are only ever sent in JSON bodies, never in a path or query string, because URLs are written to PocketBase request logs and proxy access logs.
 
@@ -138,34 +140,54 @@ Sensitive actions require a fresh passkey assertion: generating recovery codes a
 
 ```go
 // Enrollment tokens: the generic recovery/invitation primitive.
-tok, err := pk.IssueEnrollment(ctx, passkeys.EnrollmentRequest{
-	Record:         userRecord,          // *core.Record from an auth collection
-	Purpose:        "admin_reset",       // free-form string, passed to hooks
-	TTL:            24 * time.Hour,
-	MaxAttempts:    3,
+tok, err := pk.IssueEnrollment(app, passkeys.EnrollmentRequest{
+	Record:         userRecord,          // saved *core.Record of one of AuthCollections
+	Purpose:        "admin_reset",       // free-form string, passed to hooks; required
+	TTL:            24 * time.Hour,      // 0 = Config.Enrollment.DefaultTTL
+	MaxAttempts:    3,                   // 0 = Config.Enrollment.DefaultMaxAttempts
 	RevokeExisting: true,                // delete old credentials + codes, rotate tokenKey
 	CreatedBy:      adminRecord.Id,
-	BindToFirstDevice: passkeys.Bool(true), // nil = Config.Enrollment.BindToFirstDevice
+	BindToFirstDevice: passkeys.Bool(true), // nil = Config.Enrollment.BindToFirstDevice; not built yet
 	Meta:           map[string]any{"phoneCodeHash": h},
 })
-// tok.Token is plaintext, returned only here. tok.ExpiresAt, tok.Id.
+// tok.Token is plaintext, returned only here. tok.ExpiresAt, tok.ID.
 
-pk.RevokeEnrollment(ctx, id)
-pk.RevokeAllCredentials(ctx, userRecord)   // also deletes codes, rotates tokenKey
+pk.RevokeEnrollment(app, tok.ID)           // ErrEnrollmentNotFound for an unknown ID
+pk.RevokeAllCredentials(app, userRecord)   // also deletes codes, rotates tokenKey
 pk.ListCredentials(userRecord)             // records of passkey_credentials, oldest first
 
 passkeys.CredentialKind(credRecord)        // KindSynced | KindDevice | KindSecurityKey | KindUnknown; display only
 ```
 
+The enrollment functions take the application as their first argument, the way PocketBase's own helpers do. Inside a transaction pass the transaction (`txApp`), so that the token is issued together with the other changes, for example with the creation of the invited user:
+
+```go
+err := app.RunInTransaction(func(txApp core.App) error {
+	user := core.NewRecord(users)
+	user.SetEmail("alice@example.com")
+	user.SetRandomPassword() // PocketBase requires a password; nobody needs to know this one
+
+	if err := txApp.Save(user); err != nil {
+		return err
+	}
+
+	tok, err = pk.IssueEnrollment(txApp, passkeys.EnrollmentRequest{Record: user, Purpose: "invite"})
+	return err
+})
+// deliver https://example.com/enroll#token=<tok.Token>
+```
+
+`RevokeExisting` and `RevokeAllCredentials` sign the user out by rotating the record's `tokenKey`. Deleting a user record deletes its enrollment tokens and recovery codes with it.
+
 ## 4. Hooks
 
 All hooks are `*hook.Hook[*Event]` from `github.com/pocketbase/pocketbase/tools/hook`. Handlers must call `e.Next()`; returning an error aborts the operation and the client gets a generic error. A handler that wants the client to see a specific status and message returns a PocketBase API error (for example `e.ForbiddenError(...)`), which is passed through unchanged. Hooks that run inside a transaction carry the transaction as `e.App`; database work done through it is rolled back together with the operation. PocketBase writes the error message and data of failed requests to its request log, so errors returned from hooks and handlers must never contain a secret.
 
-Version 0.1 has `OnRegistrationOptions`, `OnCredentialRegistered`, `OnBeforeLogin`, `OnLoginFailed`, `OnSignCountAnomaly` and `OnCredentialDeleted`; the recovery and enrollment hooks arrive in 0.2.
+Built so far: `OnRegistrationOptions`, `OnCredentialRegistered`, `OnBeforeLogin`, `OnLoginFailed`, `OnSignCountAnomaly`, `OnCredentialDeleted`, `OnEnrollmentVerify` and `OnEnrollmentCompleted`; the recovery code and binding hooks follow during 0.2.
 
 | Hook | When | Typical use |
 |---|---|---|
-| `OnRegistrationOptions` | Before options are returned; `e.UserName` and `e.UserDisplayName` can be changed | Custom limits, the label shown by the authenticator |
+| `OnRegistrationOptions` | Before options are returned, also for an enrollment (`e.Enrollment` is then set); `e.UserName` and `e.UserDisplayName` can be changed | Custom limits, the label shown by the authenticator |
 | `OnCredentialRegistered` | After a credential is stored (in transaction) | Notify the user, audit log |
 | `OnBeforeLogin` | Assertion verified and the credential's counter saved, before the token is issued | Block disabled accounts, geo rules |
 | `OnLoginFailed` | Any failed login; `e.Reason` says why, `e.Record` is set when the user is known | Alerting, fail2ban log line |
@@ -173,9 +195,9 @@ Version 0.1 has `OnRegistrationOptions`, `OnCredentialRegistered`, `OnBeforeLogi
 | `OnCredentialDeleted` | After a passkey was deleted through the collection API (in transaction); not for passkeys removed together with their user record | Notify the user |
 | `OnRecoveryCodesGenerated` | After a new set is created | Notify the user |
 | `OnRecoveryCodeRedeemed` | After a code is used | Notify the user, alert when few remain |
-| `OnEnrollmentVerify` | Before an enrollment token is accepted; `e.Extra` holds client data | Check a phone code from `e.Enrollment.Meta` |
+| `OnEnrollmentVerify` | In `register/options`, before an enrollment token is accepted; `e.Extra` holds client data. Any returned error counts as a failed attempt | Check a phone code from `e.Enrollment.Meta` |
 | `OnEnrollmentBindingMismatch` | A bound token was used without its binding secret; `e.Request` holds allow-listed request data | Show the attempt to an administrator, revoke the token |
-| `OnEnrollmentCompleted` | After successful enrollment (in transaction) | Notify the user or an administrator, audit |
+| `OnEnrollmentCompleted` | After successful enrollment (in transaction, after `OnCredentialRegistered`) | Notify the user or an administrator, audit |
 
 Example of an application-specific factor, which stays in the application:
 

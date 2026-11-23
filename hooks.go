@@ -10,8 +10,13 @@ type RegistrationOptionsEvent struct {
 	hook.Event
 	*core.RequestEvent
 
-	// Record is the signed-in user who is about to register a passkey.
+	// Record is the user who is about to register a passkey: the signed-in
+	// user, or the user an enrollment token was issued for.
 	Record *core.Record
+
+	// Enrollment is the enrollment token the registration was started with.
+	// It is nil when a signed-in user adds a passkey.
+	Enrollment *Enrollment
 
 	// UserName and UserDisplayName are shown by the browser or the
 	// authenticator next to the new passkey. They default to the record's
@@ -39,8 +44,9 @@ type CredentialRegisteredEvent struct {
 	Credential *core.Record
 }
 
-// OnRegistrationOptions fires before the options for a new passkey are sent to
-// a signed-in user. A handler may refuse the registration by returning an
+// OnRegistrationOptions fires before the options for a new passkey are sent,
+// to a signed-in user or to the holder of an enrollment token (after
+// [Module.OnEnrollmentVerify]). A handler may refuse the registration by returning an
 // error instead of calling e.Next(), for example to apply its own limits.
 func (m *Module) OnRegistrationOptions() *hook.Hook[*RegistrationOptionsEvent] {
 	return m.onRegistrationOptions

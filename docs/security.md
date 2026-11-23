@@ -59,9 +59,9 @@ This module sits on the login path. A bug here is an account takeover. This docu
 | 25 | Credential removed with a stolen session token (A3, A4) | Optional `StepUp.ForCredentialDelete`; with `OtherCredential` the step-up must come from a different credential of the same user, which also proves that another key still works | With the option on, collection API delete fails and `credentials/delete` without a valid step-up fails **(T)**; with `OtherCredential`, a step-up signed by the credential being deleted is rejected **(T)** |
 | 26 | Authenticator type trusted for security | `authenticatorAttachment`, `transports` and the AAGUID are unsigned client hints under `none` attestation; `CredentialKind` is display only | Code review rule: no policy branches on these fields |
 
-### Tests for the invariants in scope of 0.1
+### Tests for the invariants built so far
 
-Version 0.1 covers registration by a signed-in user, login, and management of passkeys. The invariants of that scope and the tests that hold them:
+The code covers registration by a signed-in user, login, management of passkeys and enrollment tokens. The invariants of that scope and the tests that hold them:
 
 | # | Invariant | Tests |
 |---|---|---|
@@ -72,15 +72,18 @@ Version 0.1 covers registration by a signed-in user, login, and management of pa
 | 5 | UV flag enforced when required | `ceremony`: `TestUserVerificationEnforced`; routes: `TestRegisterVerifyRejected`, `TestLoginRejected` |
 | 6 | Counter regression triggers the policy and the hook | `ceremony`: `TestSignCount`; routes: `TestLoginSignCountPolicy` |
 | 7 | Same answer for unknown and known credential (login part) | routes: `TestLoginDoesNotRevealWhetherCredentialExists`, `TestLoginRejected` |
+| 10 | Expired, used and revoked enrollment tokens rejected with one answer; `maxAttempts` failed checks revoke, also under parallel requests; status never consumes | routes: `TestEnrollmentInvalidTokensLookTheSame`, `TestEnrollmentVerifyHook`, `TestEnrollmentAttemptLimitUnderConcurrency`, `TestEnrollmentStatusNeverConsumes`; `store`: `TestEnrollmentStates`, `TestEnrollmentAttempts` |
 | 12 | Only the name of a credential can be changed through the API | routes: `TestCredentialFieldsCannotBeChangedThroughAPI`, `TestRenameCredential`; `store`: `TestCredentialsAPIRules` |
 | 13 | Last credential cannot be deleted, also concurrently | routes: `TestDeleteCredential`, `TestDeleteLastTwoCredentialsConcurrently` |
+| 14 | Old session token rejected after a reset | routes: `TestEnrollmentRevokeExisting`, `TestRevokeAllCredentials`, `TestEnrollmentCompletedHookCanRefuse` |
 | 15 | No plaintext secrets in the schema | `store`: `TestSchemaHasNoPlaintextSecretFields` |
-| 17 | No secrets in logs or URLs | routes: `TestLogsContainNoSecrets`, `TestRoutesTakeNoSecretsFromTheURL`; `ceremony`: `TestReason` |
+| 17 | No secrets in logs or URLs | routes: `TestLogsContainNoSecrets`, `TestEnrollmentSecretsAreNotLogged`, `TestRoutesTakeNoSecretsFromTheURL`; `ceremony`: `TestReason` |
 | 19 | No passkey routes for superusers | `TestSuperusersCollectionRejected`, `TestRegisterAccessControl`, `TestLoginRoutesAreScopedToConfiguredCollections` |
 | 21 | Cap on pending challenges (the Argon2id part belongs to 0.2) | `store`: `TestPendingChallengesCap`, `TestPendingChallengesCapUnderConcurrency`; routes: `TestLoginPendingChallengesCap`, `TestRegisterPendingChallengesCap` |
+| 22 | One enrollment token completes one registration, also in parallel; a challenge is bound to the token it was started with | routes: `TestEnrollmentTokenUsedOnlyOnce`, `TestEnrollmentChallengeIsBoundToItsToken`; `store`: `TestEnrollmentConcurrentConsume` |
 | 23 | Backup-eligible flag cannot change | `ceremony`: `TestBackupEligibleChangeRejected`; routes: `TestLoginRejected` |
 
-"routes" are the tests of the root package, which run whole ceremonies over HTTP against an in-process PocketBase. Invariants 8 to 11, 14, 22, 24 and 25 concern recovery codes, enrollment tokens and step-up, which arrive in 0.2 together with their tests.
+"routes" are the tests of the root package, which run whole ceremonies over HTTP against an in-process PocketBase. Invariants 8, 9, 11, 24 and 25 concern recovery codes, step-up and the binding of enrollment tokens, which arrive during 0.2 together with their tests.
 
 ## 5. Cryptographic parameters
 

@@ -21,6 +21,7 @@ var modulePaths = []string{
 	"/register/verify",
 	"/login/options",
 	"/login/verify",
+	"/enrollment/status",
 }
 
 // bindRoutes mounts the module's routes as {RoutePrefix}/{collection}/...
@@ -29,10 +30,11 @@ func (m *Module) bindRoutes(e *core.ServeEvent) {
 	group := e.Router.Group(m.cfg.RoutePrefix + "/{" + collectionParam + "}")
 
 	handlers := map[string]func(*core.RequestEvent) error{
-		"/register/options": m.handleRegisterOptions,
-		"/register/verify":  m.handleRegisterVerify,
-		"/login/options":    m.handleLoginOptions,
-		"/login/verify":     m.handleLoginVerify,
+		"/register/options":  m.handleRegisterOptions,
+		"/register/verify":   m.handleRegisterVerify,
+		"/login/options":     m.handleLoginOptions,
+		"/login/verify":      m.handleLoginVerify,
+		"/enrollment/status": m.handleEnrollmentStatus,
 	}
 
 	for _, path := range modulePaths {
@@ -107,7 +109,8 @@ func isClientFault(err error) bool {
 		errors.Is(err, store.ErrChallengeNotFound) ||
 		errors.Is(err, store.ErrChallengeExpired) ||
 		errors.Is(err, store.ErrChallengeMismatch) ||
-		errors.Is(err, store.ErrCredentialNotFound)
+		errors.Is(err, store.ErrCredentialNotFound) ||
+		isEnrollmentFault(err)
 }
 
 // hookError marks an error that came out of an application hook.

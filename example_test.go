@@ -123,3 +123,77 @@ func ExampleCredentialKind() {
 	fmt.Println(label(nil))
 	// Output: Passkey
 }
+
+// An invitation: the application creates the user and a token in one
+// transaction and delivers the token as a link. The token goes into the URL
+// fragment, which browsers do not send to servers.
+func ExampleModule_IssueEnrollment() {
+	app := pocketbase.New()
+
+	pk := passkeys.MustRegister(app, passkeys.Config{
+		RPID:            "example.com",
+		RPDisplayName:   "Example",
+		RPOrigins:       []string{"https://example.com"},
+		AuthCollections: []string{"users"},
+	})
+
+	invite := func(email string) (link string, err error) {
+		err = app.RunInTransaction(func(txApp core.App) error {
+			users, err := txApp.FindCollectionByNameOrId("users")
+			if err != nil {
+				return err
+			}
+
+			user := core.NewRecord(users)
+			user.SetEmail(email)
+			user.SetRandomPassword() // required by PocketBase; nobody needs to know it
+
+			if err := txApp.Save(user); err != nil {
+				return err
+			}
+
+			issued, err := pk.IssueEnrollment(txApp, passkeys.EnrollmentRequest{
+				Record:  user,
+				Purpose: "invite",
+			})
+			if err != nil {
+				return err
+			}
+
+			link = "https://example.com/enroll#token=" + issued.Token
+
+			return nil
+		})
+
+		return link, err
+	}
+
+	_ = invite
+}
+
+// An application-specific factor stays in the application: here a code that
+// was sent to the user through another channel when the token was issued.
+func ExampleModule_OnEnrollmentVerify() {
+	app := pocketbase.New()
+
+	pk := passkeys.MustRegister(app, passkeys.Config{
+		RPID:            "example.com",
+		RPDisplayName:   "Example",
+		RPOrigins:       []string{"https://example.com"},
+		AuthCollections: []string{"users"},
+	})
+
+	// checkCode compares the code with the hash kept in the token's Meta.
+	checkCode := func(meta map[string]any, code string) bool { return false }
+
+	pk.OnEnrollmentVerify().BindFunc(func(e *passkeys.EnrollmentVerifyEvent) error {
+		if e.Enrollment.Purpose == "admin_reset" {
+			code, _ := e.Extra["code"].(string)
+			if !checkCode(e.Enrollment.Meta, code) {
+				return passkeys.ErrEnrollmentVerificationFailed // counts as a failed attempt
+			}
+		}
+
+		return e.Next()
+	})
+}

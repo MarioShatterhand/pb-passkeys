@@ -2,7 +2,7 @@
 
 > Passkey (WebAuthn) authentication for [PocketBase](https://pocketbase.io), as a Go module you add to your own PocketBase build.
 >
-> **Status: early development, not released; the first release will be 0.2.** Registering a passkey as a signed-in user and logging in with it work and are tested; recovery codes, invitations and the TypeScript client are not built yet. The documents in `docs/` describe the full design. Feedback via issues is welcome.
+> **Status: early development, not released; the first release will be 0.2.** Registering a passkey as a signed-in user and logging in with it work and are tested; enrollment tokens (invitations and resets) work through the Go API; recovery codes, step-up and the TypeScript client are not built yet. The documents in `docs/` describe the full design. Feedback via issues is welcome.
 
 pb-passkeys is an independent, community project. It is **not affiliated with or endorsed by PocketBase** or its author.
 
@@ -16,11 +16,11 @@ pb-passkeys is an independent, community project. It is **not affiliated with or
 | Many passkeys per account; users list, rename and delete their own through the normal PocketBase collection API | built |
 | Hooks for the application's own rules (refuse a login, audit a new passkey, react to a suspicious authenticator) | built |
 | One-time recovery codes, stored only as Argon2id hashes | planned for 0.2 |
-| **Enrollment tokens**: a generic, single-use primitive for invitations, admin-assisted account recovery and "lost all my keys" flows, with hooks so your app can add its own checks | planned for 0.2 |
+| **Enrollment tokens**: a generic, single-use primitive for invitations, admin-assisted account recovery and "lost all my keys" flows, with hooks so your app can add its own checks | works (binding to the first device: planned for 0.2) |
 | Optional passkey-only (passwordless) mode | planned for 0.2 |
 | A small, dependency-free TypeScript client for the official `pocketbase` JS SDK | planned for 0.3 |
 
-Until 0.2, a user's first passkey can only be added while they are signed in by another method, such as a password.
+A user's first passkey is added either while they are signed in by another method, or with an enrollment token your application issues (`pk.IssueEnrollment`) and delivers as a link.
 
 ## What it deliberately does not do
 

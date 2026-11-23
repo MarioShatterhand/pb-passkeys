@@ -58,6 +58,10 @@ type Challenge struct {
 	// discoverable login, where the user is not known until verification.
 	RecordRef string
 
+	// EnrollmentRef is the ID of the enrollment a registration was started
+	// with. Empty when the registration was started by a signed-in user.
+	EnrollmentRef string
+
 	// SessionData is the ceremony state to keep until verification. It must
 	// be JSON-serializable.
 	SessionData any
@@ -98,6 +102,7 @@ func SaveChallenge(app core.App, names Names, c Challenge, maxPending int) error
 		record.Set(FieldType, string(c.Type))
 		record.Set(FieldCollectionRef, c.CollectionRef)
 		record.Set(FieldRecordRef, c.RecordRef)
+		record.Set(FieldEnrollmentRef, c.EnrollmentRef)
 		record.Set(FieldSessionData, c.SessionData)
 		record.Set(FieldExpiresAt, expiresAt)
 
@@ -154,6 +159,7 @@ func ConsumeChallenge(app core.App, names Names, value string, want ChallengeTyp
 		Type:          ChallengeType(record.GetString(FieldType)),
 		CollectionRef: record.GetString(FieldCollectionRef),
 		RecordRef:     record.GetString(FieldRecordRef),
+		EnrollmentRef: record.GetString(FieldEnrollmentRef),
 		ExpiresAt:     record.GetDateTime(FieldExpiresAt).Time(),
 	}
 
