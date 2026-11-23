@@ -24,6 +24,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Design: PocketBase MFA behaviour is kept for passkey logins (MFA should be off for passkey collections); the names of the module's collections are fixed after the first start.
 - Design: assumptions about PocketBase v0.40.6 and go-webauthn v0.18.2 verified in source and recorded in `docs/open-questions.md`; the challenge lifetime is set on the go-webauthn session explicitly; passwordless users get `Record.SetRandomPassword()`.
 
+### Removed
+- `deps.go`, the build-tagged file that pinned dependencies before any code imported them. `golang.org/x/crypto` is an indirect dependency again until recovery codes use it.
+
 ### Changed
 - Project renamed from the working name `pocketauthn` to `pb-passkeys`.
 - Design: enrollment status moved from `GET .../enrollment/{token}` to `POST .../enrollment/status`; secrets are never sent in URLs.

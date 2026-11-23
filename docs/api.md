@@ -159,6 +159,8 @@ passkeys.CredentialKind(credRecord)        // KindSynced | KindDevice | KindSecu
 
 All hooks are `*hook.Hook[*Event]` from `github.com/pocketbase/pocketbase/tools/hook`. Handlers must call `e.Next()`; returning an error aborts the operation and the client gets a generic error. A handler that wants the client to see a specific status and message returns a PocketBase API error (for example `e.ForbiddenError(...)`), which is passed through unchanged. Hooks that run inside a transaction carry the transaction as `e.App`; database work done through it is rolled back together with the operation. PocketBase writes the error message and data of failed requests to its request log, so errors returned from hooks and handlers must never contain a secret.
 
+Version 0.1 has `OnRegistrationOptions`, `OnCredentialRegistered`, `OnBeforeLogin`, `OnLoginFailed`, `OnSignCountAnomaly` and `OnCredentialDeleted`; the recovery and enrollment hooks arrive in 0.2.
+
 | Hook | When | Typical use |
 |---|---|---|
 | `OnRegistrationOptions` | Before options are returned; `e.UserName` and `e.UserDisplayName` can be changed | Custom limits, the label shown by the authenticator |

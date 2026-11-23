@@ -18,7 +18,7 @@ PocketBase is pre-1.0 and changes its Go API between minor releases. Policy:
 
 | pb-passkeys | PocketBase | Go | go-webauthn |
 |---|---|---|---|
-| 0.1.x (planned) | 0.40.x (from v0.40.6) | 1.27+ | 0.18.x |
+| 0.1.x (in development) | 0.40.x (from v0.40.6) | 1.27+ | 0.18.x |
 
 `go.mod` pins PocketBase **v0.40.6** (the latest release as of 2026-11-22, requires Go 1.27) and go-webauthn **v0.18.2**. PocketBase 0.39 is not supported: nothing was released for it, so supporting it would only double the work of verifying every assumption in [open-questions.md](open-questions.md) against two versions of a pre-1.0 API.
 
@@ -33,6 +33,8 @@ PocketBase is pre-1.0 and changes its Go API between minor releases. Policy:
 | **0.5** | Fuzzing, docs site, migration guide from other PocketBase passkey add-ons |
 | **1.0** | External security review, stable API |
 | Later | JSVM (`pb_hooks`) bindings, attestation via FIDO MDS, PRF extension helpers |
+
+The scope of 0.1 is complete in `main` but is not tagged. Without invitations and account recovery the module only serves applications that already have another way to sign in, so the first tagged release will be **0.2**.
 
 ## 4. Release process
 

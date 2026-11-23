@@ -2,19 +2,25 @@
 
 > Passkey (WebAuthn) authentication for [PocketBase](https://pocketbase.io), as a Go module you add to your own PocketBase build.
 >
-> **Status: early development, not released.** Registering a passkey as a signed-in user and logging in with it work and are tested; recovery codes, invitations and the TypeScript client are not built yet. The documents in `docs/` describe the full design. Feedback via issues is welcome.
+> **Status: early development, not released; the first release will be 0.2.** Registering a passkey as a signed-in user and logging in with it work and are tested; recovery codes, invitations and the TypeScript client are not built yet. The documents in `docs/` describe the full design. Feedback via issues is welcome.
 
 pb-passkeys is an independent, community project. It is **not affiliated with or endorsed by PocketBase** or its author.
 
 ## What it does
 
-- Register and sign in with passkeys (Android, Windows Hello, iCloud Keychain, password managers, security keys such as YubiKey).
-- Many passkeys per account. Users list, rename and delete their own passkeys through the normal PocketBase collection API.
-- One-time recovery codes, stored only as Argon2id hashes.
-- **Enrollment tokens**: a generic, single-use primitive for invitations, admin-assisted account recovery and "lost all my keys" flows, with hooks so your app can add its own checks (a code read over the phone, geo rules, notifications).
-- After a successful passkey login it returns the **standard PocketBase auth response** (token + record), so the official JS/Dart SDKs, API rules and realtime keep working unchanged.
-- Optional passkey-only (passwordless) mode.
-- A small, dependency-free TypeScript client that works with the official `pocketbase` JS SDK.
+| Feature | Status |
+|---|---|
+| Register a passkey as a signed-in user (Android, Windows Hello, iCloud Keychain, password managers, security keys such as YubiKey) | built |
+| Sign in with a passkey, without typing a username | built |
+| The **standard PocketBase auth response** (token + record) after a passkey login, so the official JS/Dart SDKs, API rules and realtime keep working unchanged | built |
+| Many passkeys per account; users list, rename and delete their own through the normal PocketBase collection API | built |
+| Hooks for the application's own rules (refuse a login, audit a new passkey, react to a suspicious authenticator) | built |
+| One-time recovery codes, stored only as Argon2id hashes | planned for 0.2 |
+| **Enrollment tokens**: a generic, single-use primitive for invitations, admin-assisted account recovery and "lost all my keys" flows, with hooks so your app can add its own checks | planned for 0.2 |
+| Optional passkey-only (passwordless) mode | planned for 0.2 |
+| A small, dependency-free TypeScript client for the official `pocketbase` JS SDK | planned for 0.3 |
+
+Until 0.2, a user's first passkey can only be added while they are signed in by another method, such as a password.
 
 ## What it deliberately does not do
 
@@ -24,7 +30,7 @@ pb-passkeys is an independent, community project. It is **not affiliated with or
 
 See [docs/architecture.md](docs/architecture.md) for the exact module boundary.
 
-## Quick look (planned API, subject to change)
+## Quick look (subject to change before 1.0)
 
 ```go
 package main
@@ -51,6 +57,8 @@ func main() {
 	}
 }
 ```
+
+The Go part above works today. The TypeScript client below is planned for 0.3; until then a browser talks to the routes directly (see [docs/api.md](docs/api.md)).
 
 ```ts
 import PocketBase from "pocketbase";
