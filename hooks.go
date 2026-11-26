@@ -153,8 +153,9 @@ type CredentialDeletedEvent struct {
 	Credential *core.Record
 }
 
-// OnCredentialDeleted fires after a passkey was deleted through the
-// collection API, inside the same database transaction. Returning an error
+// OnCredentialDeleted fires after a user's passkey was deleted through the
+// collection API or the credentials/delete route, inside the same database
+// transaction. Returning an error
 // instead of calling e.Next() rolls the deletion back. It does not fire for
 // passkeys that are removed together with their user record.
 func (m *Module) OnCredentialDeleted() *hook.Hook[*CredentialDeletedEvent] {

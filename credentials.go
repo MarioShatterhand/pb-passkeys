@@ -15,6 +15,15 @@ import (
 const (
 	msgOnlyNameEditable = "Only the name of a passkey can be changed."
 	msgLastCredential   = "The last passkey of an account cannot be deleted."
+
+	// msgDeleteFailed is the answer for a delete request that is malformed
+	// or that an application hook refused.
+	msgDeleteFailed = "Failed to delete the passkey."
+
+	// msgStepUpOtherCredential is the answer when the step-up was signed by
+	// the passkey that is to be deleted and the configuration asks for
+	// another one.
+	msgStepUpOtherCredential = "This action must be confirmed with a different passkey."
 )
 
 // Kind is a coarse description of the authenticator a passkey lives on.
@@ -135,6 +144,13 @@ func (m *Module) guardCredentialUpdate(e *core.RecordRequestEvent) error {
 // write transactions, so two requests that each delete one of the last two
 // passkeys cannot both pass the check.
 func (m *Module) guardCredentialDelete(e *core.RecordRequestEvent) error {
+	// With a step-up required the collection's delete rule is closed at
+	// startup. The rule can be reopened while the server runs; this keeps the
+	// collection API shut for users all the same.
+	if m.cfg.StepUp.ForCredentialDelete != StepUpDeleteOff && !e.HasSuperuserAuth() {
+		return e.ForbiddenError(msgStepUpRequired, nil)
+	}
+
 	collectionRef := e.Record.GetString(store.FieldCollectionRef)
 	recordRef := e.Record.GetString(store.FieldRecordRef)
 	protectLast := !m.cfg.AllowDeleteLastCredential && !e.HasSuperuserAuth()

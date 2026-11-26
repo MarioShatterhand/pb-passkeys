@@ -194,3 +194,33 @@ func Check(app core.App, names Names) error {
 
 	return fmt.Errorf("%w: %w", ErrCollection, errors.Join(errs...))
 }
+
+// SyncCredentialsDeleteRule makes the delete rule of the credentials
+// collection match the way passkeys are deleted, and reports whether it had
+// to change the rule.
+//
+// With closed set, users delete passkeys only through the module's route, so
+// the rule becomes nil (superusers only). Without it, a nil rule is put back
+// to the owner rule the collection was created with. A rule that is neither
+// nil nor needed to be nil is left alone: it is the application's own.
+func SyncCredentialsDeleteRule(app core.App, names Names, closed bool) (bool, error) {
+	collection, err := app.FindCollectionByNameOrId(names.Credentials)
+	if err != nil {
+		return false, fmt.Errorf("store: credentials collection: %w", err)
+	}
+
+	switch {
+	case closed && collection.DeleteRule != nil:
+		collection.DeleteRule = nil
+	case !closed && collection.DeleteRule == nil:
+		collection.DeleteRule = types.Pointer(ownerRule)
+	default:
+		return false, nil
+	}
+
+	if err := app.Save(collection); err != nil {
+		return false, fmt.Errorf("store: set the delete rule of collection %q: %w", collection.Name, err)
+	}
+
+	return true, nil
+}

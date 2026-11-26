@@ -184,8 +184,10 @@ On success the code is marked used and the module returns a short-lived enrollme
 
 With `StepUp.ForCredentialDelete: Off` (default), users delete their credentials through the collection API, as in section 4. With `AnyCredential` or `OtherCredential`, the collection delete rule is `null` and the only way is:
 
-1. Step-up (5.5). With `OtherCredential`, the client asks for an assertion from a credential other than the one being deleted (`allowCredentials` excludes it). This proves the user still has another working passkey before one is removed.
-2. `POST .../credentials/delete` with the user's token and `{ id, stepUpToken }`. In one transaction: consume the step-up token, check that it belongs to the same user and, with `OtherCredential`, that `credentialRef` differs from `id`, apply the "last credential" policy, delete, fire `OnCredentialDeleted`.
+1. Step-up (5.5). With `OtherCredential`, the client asks for an assertion from a credential other than the one being deleted, by leaving that one out of `allowCredentials`; the server checks which credential signed in the next step. This proves the user still has another working passkey before one is removed.
+2. `POST .../credentials/delete` with the user's token and `{ id, stepUpToken }`. In one transaction: consume the step-up token, check that it belongs to the same user and, with `OtherCredential`, that `credentialRef` differs from `id`, apply the "last credential" policy, delete, fire `OnCredentialDeleted`. A refused request still uses the token up.
+
+The delete rule is set at startup, in both directions: closed when the option is on, put back to the owner rule when the option is `Off` and the rule is `null`. A hook on the collection API refuses user deletes while the option is on, so reopening the rule by hand while the server runs does not open a way around the step-up.
 
 ## 6. Passwordless mode
 

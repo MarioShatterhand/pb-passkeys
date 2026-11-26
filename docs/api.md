@@ -73,7 +73,7 @@ Startup fails, when the server begins to serve and after migrations ran, for eve
 - `Passwordless: Enforce` and password or one-time-password sign-in is enabled on a configured collection (`Warn` only logs it; OAuth2 is not checked);
 - one of the module's own collections (`Collections`) is missing, which happens when the names were changed after the first start.
 
-The configuration block above shows the full design. All of its fields are accepted and validated. The relying party fields, `AuthCollections`, the ceremony policy, `MaxPendingChallenges`, the credential settings, `RoutePrefix`, `Collections` and `Passwordless` are in effect; `Enrollment`, `StepUp.TTL` and `StepUp.SkipForNewCredential` are in effect; `StepUp.ForCredentialDelete` and `RecoveryCodes` take effect as their routes are added during 0.2.
+The configuration block above shows the full design. All of its fields are accepted and validated. The relying party fields, `AuthCollections`, the ceremony policy, `MaxPendingChallenges`, the credential settings, `RoutePrefix`, `Collections` and `Passwordless` are in effect; `Enrollment` and `StepUp` are in effect; `RecoveryCodes` takes effect as its routes are added during 0.2.
 
 Lifetimes and counts have upper bounds, so that a typo cannot turn a short-lived secret into a long-lived one: `StepUp.TTL` at most 1 hour, `RecoveryCodes.EnrollmentTTL` at most 24 hours, `Enrollment.DefaultTTL` at most 30 days, `RecoveryCodes.Count` at most 32, `Enrollment.DefaultMaxAttempts` at most 20.
 
@@ -116,9 +116,13 @@ Secrets (enrollment tokens, binding secrets, step-up tokens, recovery codes) are
 | `GET  {prefix}/{c}/recovery-codes/status` | user token | `{ total, remaining }` only |
 | `POST {prefix}/{c}/recovery/redeem` | public | `{ identity, code }` → `{ enrollmentToken, expiresAt }` |
 | `POST {prefix}/{c}/enrollment/status` | public | `{ token, bindingSecret? }` → `{ valid, purpose, expiresAt, bindingSecret? }`; never consumes; `bindingSecret` is returned only when this call binds the token |
-| `POST {prefix}/{c}/credentials/delete` | user token + `stepUpToken` | `{ id, stepUpToken }`; only when `StepUp.ForCredentialDelete` is not `Off` |
+| `POST {prefix}/{c}/credentials/delete` | user token + `stepUpToken` | `{ id, stepUpToken }` → 204; `id` is the record ID in the credentials collection; the route exists only when `StepUp.ForCredentialDelete` is not `Off` |
 
-Listing and renaming credentials use the normal collection API on `passkey_credentials` (`pb.collection("passkey_credentials").getFullList()`), governed by the default rules in architecture.md. Deleting does too, unless `StepUp.ForCredentialDelete` is on, in which case the collection delete rule is `null` and `credentials/delete` is the only way.
+Listing and renaming credentials use the normal collection API on `passkey_credentials` (`pb.collection("passkey_credentials").getFullList()`), governed by the default rules in architecture.md. Deleting does too, unless `StepUp.ForCredentialDelete` is on, in which case the collection delete rule is `null` and `credentials/delete` is the only way for a user (superusers can still delete through the collection API).
+
+`credentials/delete` answers 403 `This action must be confirmed with a passkey.` when the step-up token is missing or not usable, 403 `This action must be confirmed with a different passkey.` when `OtherCredential` is set and the step-up was signed by the passkey to be deleted, 404 when the passkey does not exist or belongs to someone else, and 400 for the last passkey unless `AllowDeleteLastCredential` is set. A step-up token is used up by the request that presents it, also when that request is refused.
+
+The module sets the delete rule on every start and logs when it changes it: with the option on the rule becomes `null`; with the option `Off` a `null` rule is put back to the default owner rule, and any other rule is left as the application wrote it. To keep deletion closed to users while the option is `Off`, use a rule that never matches or a hook, not `null`.
 
 Two rules apply to these collection API calls beyond the API rules:
 

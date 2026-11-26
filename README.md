@@ -2,7 +2,7 @@
 
 > Passkey (WebAuthn) authentication for [PocketBase](https://pocketbase.io), as a Go module you add to your own PocketBase build.
 >
-> **Status: early development, not released; the first release will be 0.2.** Registering a passkey as a signed-in user and logging in with it work and are tested; enrollment tokens (invitations and resets) work through the Go API; adding another passkey asks for a fresh passkey confirmation (step-up); recovery codes and the TypeScript client are not built yet. The documents in `docs/` describe the full design. Feedback via issues is welcome.
+> **Status: early development, not released; the first release will be 0.2.** Registering a passkey as a signed-in user and logging in with it work and are tested; enrollment tokens (invitations and resets) work through the Go API; adding another passkey asks for a fresh passkey confirmation (step-up), and deleting one can be set to ask for it too; recovery codes and the TypeScript client are not built yet. The documents in `docs/` describe the full design. Feedback via issues is welcome.
 
 pb-passkeys is an independent, community project. It is **not affiliated with or endorsed by PocketBase** or its author.
 

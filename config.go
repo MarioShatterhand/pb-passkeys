@@ -165,6 +165,11 @@ type StepUpConfig struct {
 
 	// ForCredentialDelete says whether deleting a passkey needs step-up.
 	// Default [StepUpDeleteOff].
+	//
+	// With any other value, users delete passkeys only through the
+	// credentials/delete route, and the module sets the delete rule of the
+	// credentials collection to nil at startup. Back at StepUpDeleteOff, a
+	// nil rule is put back to the default owner rule at the next start.
 	ForCredentialDelete StepUpDelete
 }
 

@@ -24,10 +24,12 @@ var modulePaths = []string{
 	"/enrollment/status",
 	"/step-up/options",
 	"/step-up/verify",
+	"/credentials/delete",
 }
 
 // bindRoutes mounts the module's routes as {RoutePrefix}/{collection}/...
-// All of them are POST.
+// All of them are POST. The credentials/delete route exists only when
+// deleting a passkey needs a step-up; otherwise the collection API does it.
 func (m *Module) bindRoutes(e *core.ServeEvent) {
 	group := e.Router.Group(m.cfg.RoutePrefix + "/{" + collectionParam + "}")
 
@@ -41,8 +43,14 @@ func (m *Module) bindRoutes(e *core.ServeEvent) {
 		"/step-up/verify":    m.handleStepUpVerify,
 	}
 
+	if m.cfg.StepUp.ForCredentialDelete != StepUpDeleteOff {
+		handlers["/credentials/delete"] = m.handleCredentialDelete
+	}
+
 	for _, path := range modulePaths {
-		group.POST(path, handlers[path])
+		if handler, ok := handlers[path]; ok {
+			group.POST(path, handler)
+		}
 	}
 }
 

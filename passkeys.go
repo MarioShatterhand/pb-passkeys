@@ -83,6 +83,10 @@ func Register(app core.App, cfg Config) (*Module, error) {
 			return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 		}
 
+		if err := m.syncDeleteRule(e.App); err != nil {
+			return err
+		}
+
 		// Expired rows are already unusable; the job only frees the space.
 		cleanup := func() {
 			if _, err := store.Cleanup(app, names); err != nil {

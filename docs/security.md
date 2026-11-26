@@ -84,8 +84,9 @@ The code covers registration by a signed-in user, login, management of passkeys,
 | 22 | One enrollment token completes one registration, also in parallel; a challenge is bound to the token it was started with | routes: `TestEnrollmentTokenUsedOnlyOnce`, `TestEnrollmentChallengeIsBoundToItsToken`; `store`: `TestEnrollmentConcurrentConsume` |
 | 23 | Backup-eligible flag cannot change | `ceremony`: `TestBackupEligibleChangeRejected`; routes: `TestLoginRejected` |
 | 24 | Bound token refused without its secret, without counting an attempt; secret returned once; one binding under concurrent first calls | routes: `TestEnrollmentBindingThroughStatus`, `TestEnrollmentBindingThroughOptions`, `TestEnrollmentBindingWaitsForASuccessfulRequest`, `TestEnrollmentBindingUnderConcurrency`, `TestEnrollmentBindingMismatchHook`, `TestBindingSecretsAreNotLogged`; `store`: `TestBindEnrollment` |
+| 25 | With the option on, a user cannot delete a passkey without a step-up, through the collection API or the route; `OtherCredential` refuses a step-up signed by the passkey being deleted; the rule follows the option between starts | routes: `TestDeleteCredentialNeedsStepUp`, `TestDeleteCredentialWithOtherCredential`, `TestDeleteCredentialOfAnotherUser`, `TestDeleteLastCredentialWithStepUp`, `TestDeleteCredentialConcurrentUse`, `TestDeleteRuleFollowsTheOption` |
 
-"routes" are the tests of the root package, which run whole ceremonies over HTTP against an in-process PocketBase. Invariants 8, 9 and 25 concern recovery codes and step-up for deleting a passkey, which arrive during 0.2 together with their tests.
+"routes" are the tests of the root package, which run whole ceremonies over HTTP against an in-process PocketBase. Invariants 8 and 9 concern recovery codes, which arrive during 0.2 together with their tests.
 
 ## 5. Cryptographic parameters
 
