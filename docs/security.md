@@ -92,7 +92,7 @@ The code covers registration by a signed-in user, login, management of passkeys,
 
 - Random values: `crypto/rand` only.
 - Enrollment and step-up tokens: 32 bytes, base64url; stored as SHA-256 (high entropy, so a slow hash is not needed).
-- Recovery codes: 16 characters of Crockford base32, shown as `SSSSSS-VVVVV-VVVVV`. The first 6 characters are the **selector** (30 bits, stored in plaintext with a unique index, regenerated on collision; it only locates the row and is not secret). The last 10 characters are the **verifier** (50 bits), stored as Argon2id `m=64 MiB, t=3, p=1` (tunable), PHC-encoded. **[Assumption]** 64 MiB is acceptable on small VPS instances: about 76 ms per verification on a fast desktop core, not yet measured on a 1 vCPU VPS.
+- Recovery codes: 16 characters of Crockford base32, shown as `SSSSSS-VVVVV-VVVVV`. The first 6 characters are the **selector** (30 bits, stored in plaintext with a unique index, regenerated on collision; it only locates the row and is not secret). The last 10 characters are the **verifier** (50 bits), stored as Argon2id `m=32 MiB, t=3, p=1`, PHC-encoded. The set was chosen from a measurement on a small VPS, where it takes about 120 ms per verification; see "Measuring the cost of Argon2id" below.
 - Dummy hash for unknown users or selectors: computed once at startup with the same parameters, so the failure path costs the same as a real check.
 - Algorithms accepted from authenticators: ES256, EdDSA, RS256.
 
@@ -109,3 +109,34 @@ The code covers registration by a signed-in user, login, management of passkeys,
 - Fuzz tests for all JSON decoders on public routes (`go test -fuzz`).
 - Property tests for the enrollment token state machine (issued → consumed | expired | revoked).
 - Concurrency tests (`-race`, parallel requests) for every "single use" invariant: challenges, enrollment tokens, step-up tokens, recovery codes, last-credential delete.
+
+## Measuring the cost of Argon2id
+
+Redeeming a recovery code runs one Argon2id hash on a public route, so its cost has to fit the machine that serves it. The repository ships a benchmark of the default parameters, a heavier set and a lighter one:
+
+```sh
+go test -run '^$' -bench Argon2id -benchmem ./internal/recovery
+```
+
+Run it on the production machine, or on one of the same size. Without Go on that machine, build the benchmark elsewhere and copy one file:
+
+```sh
+GOOS=linux GOARCH=amd64 go test -c -o argon2id.test ./internal/recovery   # GOARCH=arm64 for ARM servers
+./argon2id.test -test.run '^$' -test.bench Argon2id -test.benchmem          # on the server
+```
+
+Each line of the output is one set of parameters:
+
+```
+BenchmarkArgon2id/m=32MiB/t=3/p=1-2    9    122778820 ns/op    33556832 B/op    31 allocs/op
+```
+
+`ns/op` is the time of one verification and `B/op` the memory it allocates, which is the `m` value plus a little. The line above is the default set on a small VPS (2 vCPU, "Intel Core Processor (Haswell, no TSX)", Go 1.27.4). The same run gave 353 ms for 64 MiB, t=3 and 46 ms for 19 MiB, t=2; a desktop core (Intel Core Ultra 7 265KF) needs 80, 35 and 14 ms. The 64 MiB set was the first choice of the design and was replaced by 32 MiB because of this measurement.
+
+How to read the result:
+
+- **Time.** Aim for at most about 300 ms per verification. A legitimate user redeems a code once in a long while, so more is tolerable for them; the limit is about how long a flood of requests keeps a CPU busy. Requests beyond `RecoveryCodes.MaxConcurrentHashes` wait in a queue, and on a single vCPU two verifications at once each take about twice the measured time.
+- **Memory.** The peak is `m` times `RecoveryCodes.MaxConcurrentHashes` on top of what the application uses anyway: 64 MiB with the defaults. If that does not fit, lower `MaxConcurrentHashes` to 1 before lowering `m`.
+- **Which set.** The verifier of a recovery code has 50 bits, so the hash is what makes a stolen database slow to search, and memory is the parameter that costs an attacker most. The default suits a small server. `m=19 MiB, t=2, p=1` is the lowest set OWASP recommends for Argon2id; nothing below it should be used. The parameters are a constant of the module in this version; if the default is too slow on your hardware, open an issue with the output of the benchmark.
+
+The parameters are stored with each hash in its PHC string, so a change applies to codes generated afterwards and existing codes keep working.

@@ -4,7 +4,7 @@ Each item must be resolved (verified in the pinned PocketBase source, or decided
 
 ## Assumptions still open
 
-1. **Argon2id cost on a small VPS.** Measured on a development workstation (one core, about 5 GHz, Go 1.27.4): 64 MiB / t=3 / p=1 takes about 76 ms and allocates 64 MiB per verification. A 1 vCPU VPS is slower by an unknown factor, so the target (under 300 ms per verification) is plausible but **not yet measured on target hardware**. With `MaxConcurrentHashes: 2` the peak is about 128 MiB plus Go runtime overhead, which is tight on a 512 MB instance. To do: ship a benchmark (`go test -bench Argon`) and measure on a 1 vCPU / 1 GB VPS before 0.2.
+None.
 
 ## Decisions open for maintainers
 
@@ -14,6 +14,7 @@ Each item must be resolved (verified in the pinned PocketBase source, or decided
 
 ## Resolved
 
+- **Argon2id cost on a small VPS: default lowered to 32 MiB, t=3, p=1.** Measured with `BenchmarkArgon2id` (security.md, "Measuring the cost of Argon2id") on a small VPS (2 vCPU, "Intel Core Processor (Haswell, no TSX)", Go 1.27.4): 64 MiB / t=3 takes 353 ms per verification, 32 MiB / t=3 takes 123 ms, 19 MiB / t=2 takes 46 ms. The hash is single-threaded, so the time does not depend on the number of vCPUs. The 64 MiB set planned at first is above the 300 ms target there, about 4.5 times slower than on a desktop core (80 ms). With `MaxConcurrentHashes: 2` the peak is now about 64 MiB. (Measured and decided 2026-11-26.)
 - **Project name: pb-passkeys.** Go module `github.com/MarioShatterhand/pb-passkeys`, package `passkeys`, under the maintainer's personal GitHub account. (Decided 2026-11-22.)
 - **License: MIT**, matching PocketBase. `LICENSE` is in the repository. (Decided by the maintainer, initial commit.)
 - **Contributor sign-off: DCO** (`Signed-off-by`), no CLA. Required in CONTRIBUTING.md and CLAUDE.md.

@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Binding of an enrollment token to the first browser that uses it (`EnrollmentRequest.BindToFirstDevice`, default from `Config.Enrollment.BindToFirstDevice`): the binding secret is returned once and required afterwards; a request without it is refused, is not counted as an attempt and fires `OnEnrollmentBindingMismatch` with the time, IP and user agent of the request.
 - Step-up: routes `POST {prefix}/{collection}/step-up/options` and `step-up/verify` let a signed-in user confirm with a fresh passkey assertion and return a single-use `stepUpToken` (`StepUp.TTL`, default 5 minutes). A signed-in user who already has a passkey must send one to `register/options`; `StepUp.SkipForNewCredential` turns that off. This changes the behaviour of adding a second passkey compared with earlier unreleased code.
 - Step-up for deleting a passkey (`StepUp.ForCredentialDelete`: `AnyCredential` or `OtherCredential`): `POST {prefix}/{collection}/credentials/delete` with `{ id, stepUpToken }` becomes the only way for a user to delete a passkey. The module closes the delete rule of the credentials collection at startup and reopens it when the option is turned off again, logging each change.
+- `BenchmarkArgon2id` in `internal/recovery` measures the Argon2id parameters of recovery codes (32 MiB, t=3, p=1), a heavier set and a lighter one; `docs/security.md` tells how to run it on the target machine and how to read the result.
 - Configuration for 0.2: `StepUp`, `RecoveryCodes`, `Enrollment` and the names of three more collections are accepted and validated; the features follow. `Passwordless` (`Off` / `Warn` / `Enforce`) is in effect: at startup the module warns about, or refuses to start with, a configured collection that still allows password or one-time-password sign-in.
 - Managing passkeys through the collection API: only the name can be changed, the last passkey cannot be deleted unless `AllowDeleteLastCredential` is set, and the `OnCredentialDeleted` hook fires on deletion. A user's passkeys are deleted together with the user record.
 - `passkeys.CredentialKind` (`synced`, `device`, `security_key`, `unknown`) and `Module.ListCredentials`.
@@ -34,6 +35,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - `deps.go`, the build-tagged file that pinned dependencies before any code imported them. `golang.org/x/crypto` is an indirect dependency again until recovery codes use it.
 
 ### Changed
+- Design: recovery codes are hashed with Argon2id at 32 MiB, t=3, p=1 instead of 64 MiB. On a small VPS the 64 MiB set took 353 ms per verification, the new one 123 ms.
+- `golang.org/x/crypto` is a direct dependency: its `argon2` package hashes recovery codes.
 - Project renamed from the working name `pocketauthn` to `pb-passkeys`.
 - Design: enrollment status moved from `GET .../enrollment/{token}` to `POST .../enrollment/status`; secrets are never sent in URLs.
 - Design: non-discoverable login with `identity` removed from v0.x (account enumeration); `ResidentKey` is `Required` only.
