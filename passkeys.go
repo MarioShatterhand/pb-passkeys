@@ -34,6 +34,7 @@ type Module struct {
 	onCredentialDeleted    *hook.Hook[*CredentialDeletedEvent]
 	onEnrollmentVerify     *hook.Hook[*EnrollmentVerifyEvent]
 	onEnrollmentCompleted  *hook.Hook[*EnrollmentCompletedEvent]
+	onBindingMismatch      *hook.Hook[*EnrollmentBindingMismatchEvent]
 }
 
 // Register validates cfg and attaches the module to app. Call it once, before
@@ -144,6 +145,7 @@ func newModule(app core.App, cfg Config) (*Module, error) {
 		onCredentialDeleted:    &hook.Hook[*CredentialDeletedEvent]{},
 		onEnrollmentVerify:     &hook.Hook[*EnrollmentVerifyEvent]{},
 		onEnrollmentCompleted:  &hook.Hook[*EnrollmentCompletedEvent]{},
+		onBindingMismatch:      &hook.Hook[*EnrollmentBindingMismatchEvent]{},
 	}, nil
 }
 

@@ -37,6 +37,9 @@ type optionsBody struct {
 	// issued for, instead of for a signed-in user.
 	EnrollmentToken string `json:"enrollmentToken"`
 
+	// BindingSecret is required once the enrollment token is bound to a browser.
+	BindingSecret string `json:"bindingSecret"`
+
 	// Extra is passed to the OnEnrollmentVerify hook.
 	Extra map[string]any `json:"extra"`
 }
@@ -51,6 +54,9 @@ type verifyBody struct {
 
 	// EnrollmentToken is the token the registration was started with, if any.
 	EnrollmentToken string `json:"enrollmentToken"`
+
+	// BindingSecret is required when the enrollment token is bound to a browser.
+	BindingSecret string `json:"bindingSecret"`
 }
 
 // handleRegisterOptions starts a registration ceremony, for the signed-in
@@ -84,6 +90,12 @@ func (m *Module) handleRegisterOptions(e *core.RequestEvent) error {
 func (m *Module) enrollmentOptions(e *core.RequestEvent, collection *core.Collection, body optionsBody) error {
 	enrollment, record, err := m.enrollmentAndUser(e.App, collection, body.EnrollmentToken)
 	if err != nil {
+		return m.enrollmentRefused(e, collection, err)
+	}
+
+	// A bound token without its secret is refused before the application's
+	// check, and is not an attempt.
+	if err := m.checkBinding(e, enrollment, record, body.BindingSecret); err != nil {
 		return m.enrollmentRefused(e, collection, err)
 	}
 
@@ -182,7 +194,35 @@ func (m *Module) startRegistration(e *core.RequestEvent, collection *core.Collec
 			return e.InternalServerError("", err)
 		}
 
-		return e.JSON(http.StatusOK, started.Options)
+		if enrollment == nil {
+			return e.JSON(http.StatusOK, started.Options)
+		}
+
+		// Binding is the last step that can fail: the secret exists only in
+		// this response, so it must not be issued for a request that is then
+		// refused. A challenge left behind by a lost race is harmless, since
+		// register/verify asks for the secret as well.
+		bindingSecret, err := m.bindOnFirstUse(e, enrollment, record)
+		if err != nil {
+			return m.enrollmentRefused(e, collection, err)
+		}
+		if bindingSecret == "" {
+			return e.JSON(http.StatusOK, started.Options)
+		}
+
+		options := map[string]json.RawMessage{}
+		if err := json.Unmarshal(started.Options, &options); err != nil {
+			return e.InternalServerError("", err)
+		}
+
+		secret, err := json.Marshal(bindingSecret)
+		if err != nil {
+			return e.InternalServerError("", err)
+		}
+
+		options["bindingSecret"] = secret
+
+		return e.JSON(http.StatusOK, options)
 	})
 	if err != nil {
 		return m.failure(e, asHookError(err), msgRegisterFailed)
@@ -210,6 +250,9 @@ func (m *Module) handleRegisterVerify(e *core.RequestEvent) error {
 	bindErr := e.BindBody(&body)
 	if bindErr == nil && body.EnrollmentToken != "" {
 		enrollment, record, err = m.enrollmentAndUser(e.App, collection, body.EnrollmentToken)
+		if err == nil {
+			err = m.verifyBinding(e, enrollment, record, body.BindingSecret)
+		}
 		if err != nil {
 			return m.enrollmentRefused(e, collection, err)
 		}

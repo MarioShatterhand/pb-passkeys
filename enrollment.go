@@ -64,7 +64,19 @@ type EnrollmentRequest struct {
 	// never returned to clients. It must be JSON-serializable. Do not put a
 	// plaintext secret in it; store a hash.
 	Meta map[string]any
+
+	// BindToFirstDevice makes the token work only in the browser that uses
+	// it first: that browser gets a binding secret, once, and every later
+	// request with the token must send it. A forwarded or intercepted link
+	// is then useless in another browser, unless it gets there first. A user
+	// who loses the secret (another browser, a closed tab) needs a new
+	// token. Nil means Config.Enrollment.BindToFirstDevice; see [Bool].
+	BindToFirstDevice *bool
 }
+
+// Bool returns a pointer to v, for optional settings such as
+// EnrollmentRequest.BindToFirstDevice.
+func Bool(v bool) *bool { return &v }
 
 // IssuedEnrollment is the result of [Module.IssueEnrollment].
 type IssuedEnrollment struct {
@@ -104,6 +116,46 @@ type Enrollment struct {
 	// RevokeExisting tells whether a successful enrollment replaces the
 	// user's other passkeys.
 	RevokeExisting bool
+
+	// BindToFirstDevice tells whether the token works only in the browser
+	// that used it first. BoundAt is when that first use happened; it is the
+	// zero time while the token is not bound.
+	BindToFirstDevice bool
+	BoundAt           time.Time
+}
+
+// RequestInfo is what the module tells a hook about a request that it
+// refused: enough to show the attempt to an administrator, and nothing that
+// the client sent as a secret.
+type RequestInfo struct {
+	// Time is when the request was handled.
+	Time time.Time
+
+	// IP is the client address as PocketBase sees it, which depends on the
+	// trusted proxy settings.
+	IP string
+
+	// UserAgent is the User-Agent header, cut to 256 bytes. It is chosen by
+	// the client: escape it before showing it.
+	UserAgent string
+}
+
+// EnrollmentBindingMismatchEvent is passed to the
+// [Module.OnEnrollmentBindingMismatch] hook.
+type EnrollmentBindingMismatchEvent struct {
+	hook.Event
+
+	// App is the application.
+	App core.App
+
+	// Record is the user the token was issued for.
+	Record *core.Record
+
+	// Enrollment is the token that was presented.
+	Enrollment *Enrollment
+
+	// Request describes the refused request.
+	Request RequestInfo
 }
 
 // EnrollmentVerifyEvent is passed to the [Module.OnEnrollmentVerify] hook.
@@ -163,6 +215,17 @@ func (m *Module) OnEnrollmentCompleted() *hook.Hook[*EnrollmentCompletedEvent] {
 	return m.onEnrollmentCompleted
 }
 
+// OnEnrollmentBindingMismatch fires when a token that is bound to a browser
+// was presented without its binding secret or with a wrong one: somebody else
+// has the link, or the user opened it in another browser. The request is
+// refused whatever the handlers do, and it does not count as a failed
+// attempt. A handler can show the attempt to an administrator or revoke the
+// token with [Module.RevokeEnrollment]. An error returned by a handler is
+// only logged.
+func (m *Module) OnEnrollmentBindingMismatch() *hook.Hook[*EnrollmentBindingMismatchEvent] {
+	return m.onBindingMismatch
+}
+
 // IssueEnrollment creates an enrollment token: the right to register a
 // passkey for a user without being signed in. It is the building block for
 // invitations and for account recovery by an administrator. How the token
@@ -209,6 +272,11 @@ func (m *Module) IssueEnrollment(app core.App, req EnrollmentRequest) (*IssuedEn
 		return nil, invalid("MaxAttempts %d is out of range [1, %d]", maxAttempts, maxEnrollmentAttempts)
 	}
 
+	bind := m.cfg.Enrollment.BindToFirstDevice
+	if req.BindToFirstDevice != nil {
+		bind = *req.BindToFirstDevice
+	}
+
 	token, err := recovery.NewToken()
 	if err != nil {
 		return nil, err
@@ -226,6 +294,8 @@ func (m *Module) IssueEnrollment(app core.App, req EnrollmentRequest) (*IssuedEn
 		RevokeExisting: req.RevokeExisting,
 		CreatedBy:      req.CreatedBy,
 		Meta:           req.Meta,
+
+		BindToFirstDevice: bind,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("passkeys: issue enrollment: %w", err)
@@ -319,6 +389,9 @@ func enrollmentView(record *core.Record) *Enrollment {
 		Attempts:       record.GetInt(store.FieldAttempts),
 		MaxAttempts:    record.GetInt(store.FieldMaxAttempts),
 		RevokeExisting: record.GetBool(store.FieldRevokeExisting),
+
+		BindToFirstDevice: record.GetBool(store.FieldBindToFirstDevice),
+		BoundAt:           record.GetDateTime(store.FieldBoundAt).Time(),
 	}
 
 	_ = record.UnmarshalJSONField(store.FieldMeta, &view.Meta)
@@ -353,11 +426,112 @@ func (m *Module) findEnrollment(app core.App, collection *core.Collection, prese
 	return record, nil
 }
 
+// errBindingMismatch means a bound enrollment token came without its binding
+// secret or with a wrong one.
+var errBindingMismatch = errors.New("enrollment token is bound to another browser")
+
+// maxUserAgentLength is how much of a User-Agent header is passed to hooks.
+const maxUserAgentLength = 256
+
+// checkBinding enforces the binding of an enrollment token to the browser
+// that used it first. It returns nil for a token without that option, for a
+// token that is not bound yet, and for a bound token that came with its
+// secret. Otherwise it fires OnEnrollmentBindingMismatch and returns
+// errBindingMismatch.
+func (m *Module) checkBinding(e *core.RequestEvent, enrollment, record *core.Record, presented string) error {
+	if !enrollment.GetBool(store.FieldBindToFirstDevice) {
+		return nil
+	}
+
+	bindingHash := enrollment.GetString(store.FieldBindingHash)
+	if bindingHash == "" {
+		return nil
+	}
+
+	if secret, ok := recovery.ParseToken(presented); ok && secret.Matches(bindingHash) {
+		return nil
+	}
+
+	m.bindingMismatch(e, enrollment, record)
+
+	return errBindingMismatch
+}
+
+// bindOnFirstUse binds an enrollment token with the binding option that is
+// not bound yet, and returns the binding secret for the response; this is the
+// only time the secret exists in plaintext. It returns "" for a token that
+// needs no binding now: one without the option, or one that checkBinding
+// already accepted as bound.
+//
+// When a concurrent request bound the token first, this one has lost: it is
+// treated like any other request without the secret.
+func (m *Module) bindOnFirstUse(e *core.RequestEvent, enrollment, record *core.Record) (string, error) {
+	if !enrollment.GetBool(store.FieldBindToFirstDevice) || enrollment.GetString(store.FieldBindingHash) != "" {
+		return "", nil
+	}
+
+	secret, err := recovery.NewToken()
+	if err != nil {
+		return "", err
+	}
+
+	bound, err := store.BindEnrollment(e.App, m.names, enrollment.Id, secret.Hash())
+	if err != nil {
+		return "", err
+	}
+	if !bound {
+		m.bindingMismatch(e, enrollment, record)
+
+		return "", errBindingMismatch
+	}
+
+	return secret.Reveal(), nil
+}
+
+// bindingMismatch tells the application about a refused use of a bound token.
+// Only allow-listed request data is passed on.
+func (m *Module) bindingMismatch(e *core.RequestEvent, enrollment, record *core.Record) {
+	userAgent := e.Request.UserAgent()
+	if len(userAgent) > maxUserAgentLength {
+		userAgent = userAgent[:maxUserAgentLength]
+	}
+
+	// The row is read again: it may have been bound since it was loaded.
+	if current, err := store.FindEnrollment(e.App, m.names, enrollment.Id); err == nil {
+		enrollment = current
+	}
+
+	err := m.onBindingMismatch.Trigger(&EnrollmentBindingMismatchEvent{
+		App:        e.App,
+		Record:     record,
+		Enrollment: enrollmentView(enrollment),
+		Request: RequestInfo{
+			Time:      time.Now(),
+			IP:        e.RealIP(),
+			UserAgent: userAgent,
+		},
+	})
+	if err != nil {
+		e.App.Logger().Warn("passkeys: binding mismatch hook returned an error", "error", err.Error())
+	}
+}
+
 // isEnrollmentFault reports whether err means the presented enrollment token
 // cannot be used.
 func isEnrollmentFault(err error) bool {
-	return errors.Is(err, store.ErrEnrollmentNotFound) ||
+	return errors.Is(err, errBindingMismatch) ||
+		errors.Is(err, store.ErrEnrollmentNotFound) ||
 		errors.Is(err, store.ErrEnrollmentExpired) ||
 		errors.Is(err, store.ErrEnrollmentConsumed) ||
 		errors.Is(err, store.ErrEnrollmentRevoked)
+}
+
+// verifyBinding is checkBinding for register/verify, where a token with the
+// binding option must already be bound: the options request bound it.
+func (m *Module) verifyBinding(e *core.RequestEvent, enrollment, record *core.Record, presented string) error {
+	if enrollment.GetBool(store.FieldBindToFirstDevice) && enrollment.GetString(store.FieldBindingHash) == "" {
+		return errBindingMismatch
+	}
+
+	return m.checkBinding(e, enrollment, record, presented)
 }

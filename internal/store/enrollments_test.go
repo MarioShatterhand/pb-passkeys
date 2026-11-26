@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -352,5 +353,74 @@ func TestDeleteOwnedRows(t *testing.T) {
 	}
 	if n := countRows(t, app, names.RecoveryCodes); n != 1 {
 		t.Errorf("recovery codes left = %d, want 1", n)
+	}
+}
+
+// Security invariant 24 at the level of the store: an enrollment is bound
+// once and never again.
+func TestBindEnrollment(t *testing.T) {
+	app := newMigratedApp(t)
+	defer app.Cleanup()
+
+	enrollment := newEnrollment(t, app, "hash-1", 3)
+
+	if _, err := store.BindEnrollment(app, names, enrollment.Id, ""); err == nil {
+		t.Errorf("an empty binding hash was accepted")
+	}
+
+	const callers = 16
+
+	var (
+		wg     sync.WaitGroup
+		mu     sync.Mutex
+		winner []string
+		other  []error
+	)
+
+	start := make(chan struct{})
+
+	for i := range callers {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+			<-start
+
+			hash := fmt.Sprintf("binding-%d", i)
+			bound, err := store.BindEnrollment(app, names, enrollment.Id, hash)
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			if err != nil {
+				other = append(other, err)
+			} else if bound {
+				winner = append(winner, hash)
+			}
+		}()
+	}
+
+	close(start)
+	wg.Wait()
+
+	if len(winner) != 1 || len(other) != 0 {
+		t.Fatalf("bound %d times, errors %v; want exactly one binding", len(winner), other)
+	}
+
+	record, err := store.FindEnrollment(app, names, enrollment.Id)
+	if err != nil {
+		t.Fatalf("find: %v", err)
+	}
+	if record.GetString(store.FieldBindingHash) != winner[0] || record.GetDateTime(store.FieldBoundAt).IsZero() {
+		t.Errorf("stored binding = %q, want %q with a time", record.GetString(store.FieldBindingHash), winner[0])
+	}
+
+	// A token that can no longer be used is not bound either.
+	revoked := newEnrollment(t, app, "hash-2", 3)
+	if err := store.RevokeEnrollment(app, names, revoked.Id); err != nil {
+		t.Fatalf("RevokeEnrollment: %v", err)
+	}
+	if bound, err := store.BindEnrollment(app, names, revoked.Id, "binding-x"); !errors.Is(err, store.ErrEnrollmentRevoked) || bound {
+		t.Errorf("binding a revoked enrollment: %v, %v", bound, err)
 	}
 }

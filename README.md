@@ -16,7 +16,7 @@ pb-passkeys is an independent, community project. It is **not affiliated with or
 | Many passkeys per account; users list, rename and delete their own through the normal PocketBase collection API | built |
 | Hooks for the application's own rules (refuse a login, audit a new passkey, react to a suspicious authenticator) | built |
 | One-time recovery codes, stored only as Argon2id hashes | planned for 0.2 |
-| **Enrollment tokens**: a generic, single-use primitive for invitations, admin-assisted account recovery and "lost all my keys" flows, with hooks so your app can add its own checks | works (binding to the first device: planned for 0.2) |
+| **Enrollment tokens**: a generic, single-use primitive for invitations, admin-assisted account recovery and "lost all my keys" flows, with hooks so your app can add its own checks | works, with optional binding of a token to the first browser that opens it |
 | Optional passkey-only (passwordless) mode | planned for 0.2 |
 | A small, dependency-free TypeScript client for the official `pocketbase` JS SDK | planned for 0.3 |
 

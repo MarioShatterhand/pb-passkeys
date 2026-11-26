@@ -37,6 +37,10 @@ type NewEnrollment struct {
 	RevokeExisting bool
 	CreatedBy      string
 	Meta           map[string]any
+
+	// BindToFirstDevice makes the enrollment usable only by the browser
+	// that used it first, see [BindEnrollment].
+	BindToFirstDevice bool
 }
 
 // CreateEnrollment stores a new enrollment and returns its record.
@@ -61,6 +65,7 @@ func CreateEnrollment(app core.App, names Names, n NewEnrollment) (*core.Record,
 	record.Set(FieldMaxAttempts, n.MaxAttempts)
 	record.Set(FieldRevokeExisting, n.RevokeExisting)
 	record.Set(FieldCreatedBy, n.CreatedBy)
+	record.Set(FieldBindToFirstDevice, n.BindToFirstDevice)
 	if n.Meta != nil {
 		record.Set(FieldMeta, n.Meta)
 	}
@@ -233,6 +238,44 @@ func ConsumeEnrollment(txApp core.App, names Names, id string) (*core.Record, er
 	}
 
 	return record, nil
+}
+
+// BindEnrollment ties a usable enrollment that is not bound yet to a binding
+// secret, of which bindingHash is the SHA-256. It reports whether this call
+// did the binding: false means the enrollment was bound already, by an
+// earlier or a concurrent call, and is left as it was. An enrollment is bound
+// once and never again. Check and write run in one transaction, so of several
+// concurrent first uses exactly one binds.
+func BindEnrollment(app core.App, names Names, id, bindingHash string) (bound bool, err error) {
+	if bindingHash == "" {
+		return false, errors.New("store: empty binding hash")
+	}
+
+	err = app.RunInTransaction(func(txApp core.App) error {
+		record, err := FindEnrollment(txApp, names, id)
+		if err != nil {
+			return err
+		}
+
+		if err := EnrollmentUsable(record, time.Now()); err != nil {
+			return err
+		}
+
+		if record.GetString(FieldBindingHash) != "" {
+			return nil
+		}
+
+		record.Set(FieldBindingHash, bindingHash)
+		record.Set(FieldBoundAt, types.NowDateTime())
+		bound = true
+
+		return saveEnrollment(txApp, record)
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return bound, nil
 }
 
 func saveEnrollment(app core.App, record *core.Record) error {
