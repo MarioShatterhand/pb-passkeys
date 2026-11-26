@@ -89,31 +89,13 @@ func (m *Module) handleLoginVerify(e *core.RequestEvent) error {
 		return e.InternalServerError("", err)
 	}
 
-	if outcome.result.SignCountRegression && m.cfg.SignCountPolicy != SignCountIgnore {
-		rejected := m.cfg.SignCountPolicy == SignCountReject
-
-		hookErr := m.onSignCountAnomaly.Trigger(&SignCountAnomalyEvent{
-			RequestEvent: e,
-			Record:       outcome.record,
-			Credential:   outcome.credential,
-			Rejected:     rejected,
-		})
-		if hookErr != nil {
-			e.App.Logger().Warn("passkeys: sign count anomaly hook failed", "error", hookErr.Error())
-		}
-
-		if rejected {
-			return m.loginFailed(e, collection, outcome.record, errSignCountRejected)
-		}
-	}
-
 	// The assertion was valid, so the credential's state moves forward even
 	// if a hook refuses the login below.
-	outcome.credential.Set(store.FieldSignCount, int64(outcome.result.Credential.SignCount))
-	outcome.credential.Set(store.FieldBackupState, outcome.result.Credential.BackupState)
-	outcome.credential.Set(store.FieldLastUsedAt, types.NowDateTime())
-
-	if err := e.App.Save(outcome.credential); err != nil {
+	err = m.acceptAssertion(e, outcome.record, outcome.credential, outcome.result)
+	if errors.Is(err, errSignCountRejected) {
+		return m.loginFailed(e, collection, outcome.record, err)
+	}
+	if err != nil {
 		return e.InternalServerError("", err)
 	}
 
@@ -147,6 +129,36 @@ func (m *Module) handleLoginVerify(e *core.RequestEvent) error {
 
 	// Anything else is a plain error from a hook: the application refused.
 	return m.loginFailed(e, collection, outcome.record, err)
+}
+
+// acceptAssertion applies the consequences of a verified assertion, for a
+// login and for a step-up alike: the sign count policy with its hook, and the
+// new state of the credential. It returns errSignCountRejected when the
+// policy refuses the assertion; the credential is then left as it was.
+func (m *Module) acceptAssertion(e *core.RequestEvent, record, credential *core.Record, result *ceremony.LoginResult) error {
+	if result.SignCountRegression && m.cfg.SignCountPolicy != SignCountIgnore {
+		rejected := m.cfg.SignCountPolicy == SignCountReject
+
+		hookErr := m.onSignCountAnomaly.Trigger(&SignCountAnomalyEvent{
+			RequestEvent: e,
+			Record:       record,
+			Credential:   credential,
+			Rejected:     rejected,
+		})
+		if hookErr != nil {
+			e.App.Logger().Warn("passkeys: sign count anomaly hook failed", "error", hookErr.Error())
+		}
+
+		if rejected {
+			return errSignCountRejected
+		}
+	}
+
+	credential.Set(store.FieldSignCount, int64(result.Credential.SignCount))
+	credential.Set(store.FieldBackupState, result.Credential.BackupState)
+	credential.Set(store.FieldLastUsedAt, types.NowDateTime())
+
+	return e.App.Save(credential)
 }
 
 // verifyLogin finds the ceremony the response belongs to, uses its challenge

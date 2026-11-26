@@ -29,6 +29,10 @@ var (
 	// ErrMalformedResponse means the response body could not be read far
 	// enough to find the ceremony it belongs to.
 	ErrMalformedResponse = errors.New("ceremony: malformed response")
+
+	// ErrNoCredentials means a step-up was asked for a user who has no
+	// credential to make it with.
+	ErrNoCredentials = errors.New("ceremony: user has no credentials")
 )
 
 // UserVerification is the user verification requirement of a ceremony.
@@ -301,6 +305,60 @@ func (s *Service) FinishLogin(session Session, response []byte, lookup UserLooku
 
 	return &LoginResult{
 		User:                found,
+		Credential:          fromWebAuthn(*verified),
+		SignCountRegression: verified.Authenticator.CloneWarning,
+		UserVerified:        parsed.Response.AuthenticatorData.Flags.HasUserVerified(),
+	}, nil
+}
+
+// BeginStepUp starts an authentication ceremony for a user who is already
+// known: the options list that user's credentials, so the browser offers only
+// those. The user must have at least one credential.
+func (s *Service) BeginStepUp(user *User) (*Started, error) {
+	if user == nil || len(user.Credentials) == 0 {
+		return nil, fmt.Errorf("ceremony: begin step-up: %w", ErrNoCredentials)
+	}
+
+	assertion, session, err := s.wa.BeginLogin(
+		webAuthnUser{user},
+		webauthn.WithUserVerification(protocol.UserVerificationRequirement(s.cfg.UserVerification)),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("ceremony: begin step-up: %w", err)
+	}
+
+	return s.started(assertion.Response, assertion.Response.Challenge.String(), session)
+}
+
+// FinishStepUp verifies the browser's response to a ceremony started with
+// [Service.BeginStepUp]. user is the same user with the credentials they have
+// now. The assertion is accepted only from one of those credentials, and only
+// if it was among the ones the ceremony was started with; a valid assertion
+// by another account's credential is refused.
+func (s *Service) FinishStepUp(user *User, session Session, response []byte) (*LoginResult, error) {
+	if user == nil {
+		return nil, verificationError(errors.New("no user"))
+	}
+
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)
+	if err != nil {
+		return nil, verificationError(err)
+	}
+
+	// go-webauthn checks the credential against the allowed list only when
+	// the session has one. A step-up session always does; refuse one that
+	// does not, instead of relying on that.
+	if len(session.AllowedCredentialIDs) == 0 || len(session.UserID) == 0 {
+		return nil, verificationError(errors.New("not a step-up session"))
+	}
+
+	verified, err := s.wa.ValidateLogin(webAuthnUser{user}, session, parsed)
+	if err != nil {
+		return nil, verificationError(err)
+	}
+
+	return &LoginResult{
+		User:                user,
 		Credential:          fromWebAuthn(*verified),
 		SignCountRegression: verified.Authenticator.CloneWarning,
 		UserVerified:        parsed.Response.AuthenticatorData.Flags.HasUserVerified(),

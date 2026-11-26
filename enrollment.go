@@ -369,6 +369,10 @@ func (m *Module) revokeAll(txApp core.App, record *core.Record) (*core.Record, e
 	if _, err := store.DeleteRecoveryCodesOf(txApp, m.names, collectionRef, fresh.Id); err != nil {
 		return nil, err
 	}
+	// A step-up made with a passkey that no longer exists proves nothing.
+	if _, err := store.DeleteStepUpsOf(txApp, m.names, collectionRef, fresh.Id); err != nil {
+		return nil, err
+	}
 
 	fresh.RefreshTokenKey()
 

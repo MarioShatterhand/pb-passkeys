@@ -47,6 +47,12 @@ func newTestServer(t *testing.T, edit func(*Config)) *testServer {
 	}
 
 	cfg := testConfig("members")
+
+	// Most tests register several passkeys for one user as plain setup, so
+	// the step-up that a second passkey needs by default is off here. The
+	// step-up tests turn it back on.
+	cfg.StepUp.SkipForNewCredential = true
+
 	if edit != nil {
 		edit(&cfg)
 	}

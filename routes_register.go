@@ -40,6 +40,10 @@ type optionsBody struct {
 	// BindingSecret is required once the enrollment token is bound to a browser.
 	BindingSecret string `json:"bindingSecret"`
 
+	// StepUpToken is what a signed-in user who already has a passkey sends,
+	// unless Config.StepUp.SkipForNewCredential is set.
+	StepUpToken string `json:"stepUpToken"`
+
 	// Extra is passed to the OnEnrollmentVerify hook.
 	Extra map[string]any `json:"extra"`
 }
@@ -80,6 +84,23 @@ func (m *Module) handleRegisterOptions(e *core.RequestEvent) error {
 	}
 	if bindErr != nil {
 		return e.BadRequestError(msgRegisterFailed, nil)
+	}
+
+	// A session token alone is enough for the first passkey only: otherwise
+	// whoever steals a session could add a passkey of their own and keep the
+	// account. The step-up is used up here; the challenge issued below then
+	// carries the permission to register/verify.
+	if !m.cfg.StepUp.SkipForNewCredential {
+		count, err := store.CountCredentials(e.App, m.names, collection.Id, record.Id)
+		if err != nil {
+			return e.InternalServerError("", err)
+		}
+
+		if count > 0 {
+			if _, err := m.requireStepUp(e, e.App, collection, record, body.StepUpToken); err != nil {
+				return err
+			}
+		}
 	}
 
 	return m.startRegistration(e, collection, record, nil)

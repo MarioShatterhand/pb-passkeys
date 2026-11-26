@@ -22,6 +22,8 @@ var modulePaths = []string{
 	"/login/options",
 	"/login/verify",
 	"/enrollment/status",
+	"/step-up/options",
+	"/step-up/verify",
 }
 
 // bindRoutes mounts the module's routes as {RoutePrefix}/{collection}/...
@@ -35,6 +37,8 @@ func (m *Module) bindRoutes(e *core.ServeEvent) {
 		"/login/options":     m.handleLoginOptions,
 		"/login/verify":      m.handleLoginVerify,
 		"/enrollment/status": m.handleEnrollmentStatus,
+		"/step-up/options":   m.handleStepUpOptions,
+		"/step-up/verify":    m.handleStepUpVerify,
 	}
 
 	for _, path := range modulePaths {

@@ -171,8 +171,8 @@ func (m *Module) guardCredentialDelete(e *core.RecordRequestEvent) error {
 	})
 }
 
-// deleteCredentialsWithOwner removes a user's passkeys, recovery codes and
-// enrollment tokens together with the user record, in the same transaction, the way PocketBase removes its own
+// deleteCredentialsWithOwner removes a user's passkeys, recovery codes,
+// step-up tokens and enrollment tokens together with the user record, in the same transaction, the way PocketBase removes its own
 // per-record auth data.
 func (m *Module) deleteCredentialsWithOwner(e *core.RecordEvent) error {
 	if !m.isPasskeyCollection(e.Record.Collection()) {
@@ -195,6 +195,9 @@ func (m *Module) deleteCredentialsWithOwner(e *core.RecordEvent) error {
 			return err
 		}
 		if _, err := store.DeleteRecoveryCodesOf(txApp, m.names, collectionRef, recordRef); err != nil {
+			return err
+		}
+		if _, err := store.DeleteStepUpsOf(txApp, m.names, collectionRef, recordRef); err != nil {
 			return err
 		}
 
