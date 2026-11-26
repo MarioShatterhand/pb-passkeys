@@ -312,6 +312,13 @@ func TestLogsContainNoSecrets(t *testing.T) {
 		}
 	}
 
+	wantNotLogged(t, log, secrets)
+}
+
+// wantNotLogged fails the test for every secret that appears in the log.
+func wantNotLogged(t *testing.T, log string, secrets map[string]string) {
+	t.Helper()
+
 	for name, secret := range secrets {
 		if strings.Contains(log, secret) {
 			t.Errorf("the log contains %s", name)
@@ -326,6 +333,311 @@ func TestLogsContainNoSecrets(t *testing.T) {
 
 	if t.Failed() {
 		t.Logf("captured log:\n%s", log)
+	}
+}
+
+// Security invariant 17 for the secrets of 0.2: enrollment tokens, binding
+// secrets, step-up tokens and recovery codes, with their stored hashes, never
+// reach the log, on success or on failure, at any log level. One user goes
+// through every route that takes or returns one of them.
+func TestLogsContainNoRecoverySecrets(t *testing.T) {
+	s, capture := newLoggedServer(t, func(c *Config) {
+		withStepUp(c)
+		withRecovery(c)
+		deleteWithAny(c)
+		c.Enrollment.BindToFirstDevice = true
+	})
+
+	secrets := map[string]string{}
+	add := func(name, value string) {
+		if len(value) < 10 {
+			t.Fatalf("%s is too short to look for: %q", name, value)
+		}
+
+		secrets[name] = value
+	}
+
+	alice, aliceToken := s.newRecord("members", "alice@example.com")
+	_, bobToken := s.newRecord("members", "bob@example.com")
+	s.register(testauthn.New(), bobToken, "Phone") // a first passkey needs no step-up
+
+	// --- enrollment token and binding secret: an invitation with a check of
+	// the application's own.
+	s.module.OnEnrollmentVerify().BindFunc(func(e *EnrollmentVerifyEvent) error {
+		if e.Enrollment.Purpose == "invite" && e.Extra["code"] != "246810" {
+			return ErrEnrollmentVerificationFailed
+		}
+
+		return e.Next()
+	})
+
+	invite := s.issue(alice, nil)
+	add("enrollment token", invite.Token)
+
+	revoked := s.issue(alice, nil)
+	add("revoked enrollment token", revoked.Token)
+
+	if err := s.module.RevokeEnrollment(s.app, revoked.ID); err != nil {
+		t.Fatalf("RevokeEnrollment: %v", err)
+	}
+
+	unknown := otherSecret(t)
+	add("unknown enrollment token", unknown)
+
+	bindingSecret, _ := s.boundStatus(invite.Token, "")["bindingSecret"].(string)
+	add("binding secret", bindingSecret)
+
+	wrongBinding := otherSecret(t)
+	add("wrong binding secret", wrongBinding)
+
+	// Refused: revoked, unknown, without and with a wrong binding secret,
+	// wrong code of the application.
+	s.boundStatus(revoked.Token, "")
+	s.boundStatus(unknown, "")
+	s.boundStatus(invite.Token, wrongBinding)
+
+	for name, attempt := range map[string]func() (int, []byte){
+		"revoked token":     func() (int, []byte) { return s.boundOptions(revoked.Token, "", nil) },
+		"unknown token":     func() (int, []byte) { return s.boundOptions(unknown, "", nil) },
+		"no binding secret": func() (int, []byte) { return s.boundOptions(invite.Token, "", map[string]any{"code": "246810"}) },
+		"wrong binding secret": func() (int, []byte) {
+			return s.boundOptions(invite.Token, wrongBinding, map[string]any{"code": "246810"})
+		},
+		"wrong code": func() (int, []byte) {
+			return s.boundOptions(invite.Token, bindingSecret, map[string]any{"code": "135790"})
+		},
+	} {
+		if status, body := attempt(); status != http.StatusBadRequest {
+			t.Fatalf("%s: status %d, body %s; want 400", name, status, body)
+		}
+	}
+
+	// Successful.
+	status, body := s.boundOptions(invite.Token, bindingSecret, map[string]any{"code": "246810"})
+	if status != http.StatusOK {
+		t.Fatalf("register/options with the invitation: status %d, body %s", status, body)
+	}
+
+	var opts creationOptions
+	if err := json.Unmarshal(body, &opts); err != nil {
+		t.Fatal(err)
+	}
+
+	phone := testauthn.New()
+
+	if status, body := s.boundVerify(invite.Token, wrongBinding, s.attest(testauthn.New(), opts, testOrigin)); status != http.StatusBadRequest {
+		t.Fatalf("register/verify with a wrong binding secret: status %d, body %s", status, body)
+	}
+
+	status, body = s.boundOptions(invite.Token, bindingSecret, map[string]any{"code": "246810"})
+	if status != http.StatusOK {
+		t.Fatalf("register/options again: status %d, body %s", status, body)
+	}
+	if err := json.Unmarshal(body, &opts); err != nil {
+		t.Fatal(err)
+	}
+
+	status, body = s.boundVerify(invite.Token, bindingSecret, s.attest(phone, opts, testOrigin))
+	if status != http.StatusOK {
+		t.Fatalf("register/verify with the invitation: status %d, body %s", status, body)
+	}
+
+	add("auth token issued by the enrollment", authToken(t, body))
+
+	// Used: refused from now on.
+	if status, _ := s.boundOptions(invite.Token, bindingSecret, nil); status != http.StatusBadRequest {
+		t.Fatalf("used invitation: status %d, want 400", status)
+	}
+
+	row := s.enrollmentRow(invite.ID)
+	add("enrollment token hash", row.GetString(store.FieldTokenHash))
+	add("binding hash", row.GetString(store.FieldBindingHash))
+
+	// --- step-up tokens
+	forPasskey := s.stepUp(phone, aliceToken)
+	add("step-up token used for a passkey", forPasskey)
+
+	laptop := testauthn.New()
+
+	status, body = s.optionsWithStepUp(aliceToken, forPasskey)
+	if status != http.StatusOK {
+		t.Fatalf("register/options with a step-up: status %d, body %s", status, body)
+	}
+	if err := json.Unmarshal(body, &opts); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := s.registerVerify(aliceToken, s.attest(laptop, opts, testOrigin), "Laptop"); status != http.StatusOK {
+		t.Fatalf("register/verify: status %d, body %s", status, body)
+	}
+
+	// Refused: used, unknown, somebody else's, and a failed ceremony.
+	status, body = s.optionsWithStepUp(aliceToken, forPasskey)
+	wantStepUpRequired(t, status, body)
+
+	unknownStepUp := otherSecret(t)
+	add("unknown step-up token", unknownStepUp)
+
+	status, body = s.optionsWithStepUp(aliceToken, unknownStepUp)
+	wantStepUpRequired(t, status, body)
+
+	forBob := s.stepUp(phone, aliceToken)
+	add("step-up token presented by another user", forBob)
+
+	status, body = s.optionsWithStepUp(bobToken, forBob)
+	wantStepUpRequired(t, status, body)
+
+	status, body = s.stepUpVerify(aliceToken, s.assert(phone, s.stepUpOptions(aliceToken), "https://evil.example"))
+	wantStepUpFailed(t, status, body)
+
+	// For deleting a passkey: refused once, then successful.
+	forDelete := s.stepUp(phone, aliceToken)
+	add("step-up token spent on a refused delete", forDelete)
+
+	if status, body := s.deleteCredential(aliceToken, "nosuchcredential", forDelete); status != http.StatusNotFound {
+		t.Fatalf("credentials/delete of an unknown passkey: status %d, body %s", status, body)
+	}
+
+	forDelete = s.stepUp(phone, aliceToken)
+	add("step-up token used for a delete", forDelete)
+
+	if status, body := s.deleteCredential(aliceToken, s.credentialIDs(alice)[1], forDelete); status != http.StatusNoContent {
+		t.Fatalf("credentials/delete: status %d, body %s", status, body)
+	}
+
+	// One that stays in the database.
+	add("unused step-up token", s.stepUp(phone, aliceToken))
+
+	stepUps, err := s.app.FindAllRecords(DefaultStepUpsCollection)
+	if err != nil || len(stepUps) != 1 {
+		t.Fatalf("step-ups = %d, %v; want the unused one", len(stepUps), err)
+	}
+
+	add("step-up token hash", stepUps[0].GetString(store.FieldTokenHash))
+
+	// --- recovery codes
+	forCodes := s.stepUp(phone, aliceToken)
+	add("step-up token used for recovery codes", forCodes)
+
+	status, body = s.generateCodes(aliceToken, forCodes)
+	if status != http.StatusOK {
+		t.Fatalf("recovery-codes: status %d, body %s", status, body)
+	}
+
+	var generated struct {
+		Codes []string `json:"codes"`
+	}
+	if err := json.Unmarshal(body, &generated); err != nil || len(generated.Codes) < 4 {
+		t.Fatalf("recovery-codes: body %s (%v)", body, err)
+	}
+
+	codes := generated.Codes
+
+	for i, code := range codes {
+		name := fmt.Sprintf("recovery code %d", i)
+		add(name, code)
+		add(name+" without hyphens", strings.ReplaceAll(code, "-", ""))
+		add(name+": verifier", code[7:])
+		add(name+": verifier without the hyphen", strings.ReplaceAll(code[7:], "-", ""))
+	}
+
+	codeRows, err := s.app.FindAllRecords(DefaultRecoveryCodesCollection)
+	if err != nil || len(codeRows) != len(codes) {
+		t.Fatalf("recovery code rows = %d, %v", len(codeRows), err)
+	}
+
+	for i, codeRow := range codeRows {
+		add(fmt.Sprintf("recovery code hash %d", i), codeRow.GetString(store.FieldCodeHash))
+	}
+
+	// The status route, and a refused generation.
+	s.codesStatus(aliceToken)
+
+	status, body = s.generateCodes(aliceToken, forCodes)
+	wantStepUpRequired(t, status, body)
+
+	// Successful redeem, then the registration it permits.
+	status, body = s.redeem("alice@example.com", codes[0])
+	if status != http.StatusOK {
+		t.Fatalf("recovery/redeem: status %d, body %s", status, body)
+	}
+
+	var redeemed struct {
+		EnrollmentToken string `json:"enrollmentToken"`
+	}
+	if err := json.Unmarshal(body, &redeemed); err != nil {
+		t.Fatal(err)
+	}
+
+	add("enrollment token from a recovery code", redeemed.EnrollmentToken)
+
+	recoveryBinding, _ := s.boundStatus(redeemed.EnrollmentToken, "")["bindingSecret"].(string)
+	add("binding secret of the recovery enrollment", recoveryBinding)
+
+	status, body = s.boundOptions(redeemed.EnrollmentToken, recoveryBinding, nil)
+	if status != http.StatusOK {
+		t.Fatalf("register/options after recovery: status %d, body %s", status, body)
+	}
+	if err := json.Unmarshal(body, &opts); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := s.boundVerify(redeemed.EnrollmentToken, recoveryBinding, s.attest(testauthn.New(), opts, testOrigin)); status != http.StatusOK {
+		t.Fatalf("register/verify after recovery: status %d, body %s", status, body)
+	}
+
+	// Refused: used, wrong verifier, unknown user, somebody else's identity,
+	// malformed, and refused by a hook of the application.
+	malformed := codes[3] + "0"
+	add("malformed recovery code", malformed)
+
+	for _, attempt := range [][2]string{
+		{"alice@example.com", codes[0]},
+		{"alice@example.com", otherVerifier(codes[1])},
+		{"nobody@example.com", codes[1]},
+		{"bob@example.com", codes[2]},
+		{"alice@example.com", malformed},
+	} {
+		status, body := s.redeem(attempt[0], attempt[1])
+		wantRecoveryFailed(t, status, body)
+	}
+
+	hookID := s.module.OnRecoveryCodeRedeemed().BindFunc(func(*RecoveryCodeRedeemedEvent) error {
+		return errors.New("refused by the application")
+	})
+
+	status, body = s.redeem("alice@example.com", codes[2])
+	wantRecoveryFailed(t, status, body)
+
+	s.module.OnRecoveryCodeRedeemed().Unbind(hookID)
+
+	// --- the log
+	log := capture.String()
+
+	// The capture must be working, or the test proves nothing.
+	for _, want := range []string{
+		"passkeys: enrollment token refused",
+		"passkeys: enrollment verification failed",
+		"passkeys: step-up token refused",
+		"passkeys: step-up refused",
+		"passkeys: recovery code refused",
+		"passkeys: refused by a hook",
+		"refused by the application",
+		reasonRecoveryWrongCode,
+		reasonRecoveryUnknownUser,
+		"/api/passkeys/members/recovery/redeem", // PocketBase's request log
+		"/api/passkeys/members/enrollment/status",
+		"/api/passkeys/members/credentials/delete",
+		"Failed to redeem the recovery code.",
+	} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the captured log does not contain %q; the capture may be broken", want)
+		}
+	}
+
+	wantNotLogged(t, log, secrets)
+
+	// The identity of a refused redeem is personal data of whoever typed it.
+	if strings.Contains(log, "nobody@example.com") {
+		t.Error("the log contains the identity of a refused redeem")
 	}
 }
 
