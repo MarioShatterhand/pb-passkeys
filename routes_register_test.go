@@ -17,6 +17,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 
+	"github.com/MarioShatterhand/pb-passkeys/internal/recovery"
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
 	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
 )
@@ -61,6 +62,10 @@ func newTestServer(t *testing.T, edit func(*Config)) *testServer {
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
+
+	// Recovery codes are hashed with cheap parameters in tests. What the
+	// default parameters cost is measured by a benchmark.
+	module.argon2id = recovery.Argon2idParams{MemoryKiB: 64, Time: 1, Threads: 1}
 
 	router, err := apis.NewRouter(app)
 	if err != nil {

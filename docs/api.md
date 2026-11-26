@@ -73,7 +73,7 @@ Startup fails, when the server begins to serve and after migrations ran, for eve
 - `Passwordless: Enforce` and password or one-time-password sign-in is enabled on a configured collection (`Warn` only logs it; OAuth2 is not checked);
 - one of the module's own collections (`Collections`) is missing, which happens when the names were changed after the first start.
 
-The configuration block above shows the full design. All of its fields are accepted and validated. The relying party fields, `AuthCollections`, the ceremony policy, `MaxPendingChallenges`, the credential settings, `RoutePrefix`, `Collections` and `Passwordless` are in effect; `Enrollment` and `StepUp` are in effect; `RecoveryCodes` takes effect as its routes are added during 0.2.
+The configuration block above shows the full design. All of its fields are accepted and validated. The relying party fields, `AuthCollections`, the ceremony policy, `MaxPendingChallenges`, the credential settings, `RoutePrefix`, `Collections` and `Passwordless` are in effect; `Enrollment`, `StepUp` and `RecoveryCodes` are in effect.
 
 Lifetimes and counts have upper bounds, so that a typo cannot turn a short-lived secret into a long-lived one: `StepUp.TTL` at most 1 hour, `RecoveryCodes.EnrollmentTTL` at most 24 hours, `Enrollment.DefaultTTL` at most 30 days, `RecoveryCodes.Count` at most 32, `Enrollment.DefaultMaxAttempts` at most 20.
 
@@ -112,11 +112,13 @@ Secrets (enrollment tokens, binding secrets, step-up tokens, recovery codes) are
 | `POST {prefix}/{c}/login/verify` | public | Finish login; returns the **standard PocketBase auth response** |
 | `POST {prefix}/{c}/step-up/options` | user token | Start a step-up assertion for the signed-in user |
 | `POST {prefix}/{c}/step-up/verify` | user token | Finish step-up; `{ stepUpToken, expiresAt }` |
-| `POST {prefix}/{c}/recovery-codes` | user token + `stepUpToken` | Generate a new set; plaintext codes returned **once**; old codes deleted |
+| `POST {prefix}/{c}/recovery-codes` | user token + `stepUpToken` | `{ stepUpToken }` → `{ codes: [...] }`: a new set; plaintext codes returned **once**; old codes deleted |
 | `GET  {prefix}/{c}/recovery-codes/status` | user token | `{ total, remaining }` only |
-| `POST {prefix}/{c}/recovery/redeem` | public | `{ identity, code }` → `{ enrollmentToken, expiresAt }` |
+| `POST {prefix}/{c}/recovery/redeem` | public | `{ identity, code }` → `{ enrollmentToken, expiresAt }`; never a session token |
 | `POST {prefix}/{c}/enrollment/status` | public | `{ token, bindingSecret? }` → `{ valid, purpose, expiresAt, bindingSecret? }`; never consumes; `bindingSecret` is returned only when this call binds the token |
 | `POST {prefix}/{c}/credentials/delete` | user token + `stepUpToken` | `{ id, stepUpToken }` → 204; `id` is the record ID in the credentials collection; the route exists only when `StepUp.ForCredentialDelete` is not `Off` |
+
+The three recovery routes exist only when `RecoveryCodes.Enabled` is set. A code looks like `SSSSSS-VVVVV-VVVVV` (Crockford base32); `recovery/redeem` accepts it in lower case, without the hyphens or with spaces, and reads `O` as `0` and `I` or `L` as `1`. The `identity` is a value of one of the identity fields of the auth collection, the ones PocketBase accepts for a password login (the email by default), compared the way the collection's unique index compares it. Every refused redeem gets 400 `Failed to redeem the recovery code.`, whether the user, the code or its secret part was wrong or the code was used before. The enrollment token is then used with `register/options` and `register/verify` like any other; its purpose is `recovery_code` (`passkeys.PurposeRecoveryCode`), it lives for `RecoveryCodes.EnrollmentTTL`, and it adds a passkey without removing the existing ones.
 
 Listing and renaming credentials use the normal collection API on `passkey_credentials` (`pb.collection("passkey_credentials").getFullList()`), governed by the default rules in architecture.md. Deleting does too, unless `StepUp.ForCredentialDelete` is on, in which case the collection delete rule is `null` and `credentials/delete` is the only way for a user (superusers can still delete through the collection API).
 
@@ -192,8 +194,6 @@ err := app.RunInTransaction(func(txApp core.App) error {
 
 All hooks are `*hook.Hook[*Event]` from `github.com/pocketbase/pocketbase/tools/hook`. Handlers must call `e.Next()`; returning an error aborts the operation and the client gets a generic error. A handler that wants the client to see a specific status and message returns a PocketBase API error (for example `e.ForbiddenError(...)`), which is passed through unchanged. Hooks that run inside a transaction carry the transaction as `e.App`; database work done through it is rolled back together with the operation. PocketBase writes the error message and data of failed requests to its request log, so errors returned from hooks and handlers must never contain a secret.
 
-Built so far: `OnRegistrationOptions`, `OnCredentialRegistered`, `OnBeforeLogin`, `OnLoginFailed`, `OnSignCountAnomaly`, `OnCredentialDeleted`, `OnEnrollmentVerify`, `OnEnrollmentBindingMismatch` and `OnEnrollmentCompleted`; the recovery code hooks follow during 0.2.
-
 | Hook | When | Typical use |
 |---|---|---|
 | `OnRegistrationOptions` | Before options are returned, also for an enrollment (`e.Enrollment` is then set); `e.UserName` and `e.UserDisplayName` can be changed | Custom limits, the label shown by the authenticator |
@@ -201,9 +201,10 @@ Built so far: `OnRegistrationOptions`, `OnCredentialRegistered`, `OnBeforeLogin`
 | `OnBeforeLogin` | Assertion verified and the credential's counter saved, before the token is issued | Block disabled accounts, geo rules |
 | `OnLoginFailed` | Any failed login; `e.Reason` says why, `e.Record` is set when the user is known | Alerting, fail2ban log line |
 | `OnSignCountAnomaly` | Sign counter did not increase for a credential that reports one; fires under `Warn` and `Reject`, with `e.Rejected` telling which | Alert, flag the credential for review |
-| `OnCredentialDeleted` | After a passkey was deleted through the collection API (in transaction); not for passkeys removed together with their user record | Notify the user |
-| `OnRecoveryCodesGenerated` | After a new set is created | Notify the user |
-| `OnRecoveryCodeRedeemed` | After a code is used | Notify the user, alert when few remain |
+| `OnCredentialDeleted` | After a passkey was deleted through the collection API or `credentials/delete` (in transaction); not for passkeys removed together with their user record | Notify the user |
+| `OnRecoveryCodesGenerated` | After a new set replaced the old one (in transaction); `e.Count`, never the codes | Notify the user |
+| `OnRecoveryCodeRedeemed` | After a code was exchanged for an enrollment token (in transaction); `e.Remaining`, `e.EnrollmentID` | Notify the user, alert when few remain |
+| `OnRecoveryCodeRejected` | Any refused redeem; `e.Reason` says why, `e.Record` is set when the identity names a user. The request is refused whatever the handler does | Alerting, fail2ban log line |
 | `OnEnrollmentVerify` | In `register/options`, before an enrollment token is accepted; `e.Extra` holds client data. Any returned error counts as a failed attempt | Check a phone code from `e.Enrollment.Meta` |
 | `OnEnrollmentBindingMismatch` | A bound token was used without its binding secret; `e.Request` holds allow-listed request data (`Time`, `IP`, `UserAgent` cut to 256 bytes). The request is refused whatever the handler does; an error it returns is only logged | Show the attempt to an administrator, revoke the token |
 | `OnEnrollmentCompleted` | After successful enrollment (in transaction, after `OnCredentialRegistered`) | Notify the user or an administrator, audit |

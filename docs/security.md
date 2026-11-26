@@ -39,7 +39,7 @@ This module sits on the login path. A bug here is an account takeover. This docu
 | 5 | Weak user verification | UV required by default; the UV flag is checked server-side, not only requested | UV=0 rejected when policy is Required **(T)** |
 | 6 | Cloned authenticator | Sign count stored. Synced passkeys always report 0, so default policy is **warn and fire `OnSignCountAnomaly`**, not reject. `Reject` available for security-key-only deployments | Counter regression triggers the configured policy and the hook **(T)** |
 | 7 | Account enumeration (A1) | Discoverable login needs no identity; no identity-based login in v0.x; public endpoints return one generic error and similar timing; `recovery/redeem` verifies a dummy hash for unknown users or selectors | Same status/body for unknown vs known user **(T)**. A record that fails the collection's auth rule gets PocketBase's 403, but only after a valid assertion by one of its own passkeys, so this tells nothing to someone who does not hold the passkey; `recovery/redeem` runs one Argon2id verification on every path **(T)** |
-| 8 | Brute force of recovery codes (A1) | 50-bit verifier, Argon2id hashes, required rate limits, generic errors, `OnLoginFailed` hook for fail2ban/CrowdSec | Used code cannot be reused **(T)** |
+| 8 | Brute force of recovery codes (A1) | 50-bit verifier, Argon2id hashes, required rate limits, generic errors, `OnRecoveryCodeRejected` hook for fail2ban/CrowdSec | Used code cannot be reused **(T)** |
 | 9 | Recovery code used as a login bypass | Redeeming a code yields only a short-lived enrollment token, never an auth token | **(T)** |
 | 10 | Enrollment link leaked (A5) | Token is 256-bit random, stored as SHA-256 hash, single use, TTL, attempt limit, optional app factor via `OnEnrollmentVerify`; viewing status never consumes it | Expired/consumed/revoked tokens rejected **(T)**; `maxAttempts` failed hooks revoke the token **(T)** |
 | 11 | Signed-in attacker adds a credential (A3 with stolen token, A4) | Step-up assertion required for recovery codes and, by default, for additional credentials (turned off with `StepUp.SkipForNewCredential`); the step-up assertion must come from the same user's credential; `OnCredentialRegistered` lets the app notify the user | Without step-up the request fails **(T)**; a step-up token of user A is rejected for user B **(T)**; an assertion by user B's credential cannot produce a step-up token for user A **(T)** |
@@ -61,7 +61,7 @@ This module sits on the login path. A bug here is an account takeover. This docu
 
 ### Tests for the invariants built so far
 
-The code covers registration by a signed-in user, login, management of passkeys, enrollment tokens and step-up. The invariants of that scope and the tests that hold them:
+The code covers registration by a signed-in user, login, management of passkeys, enrollment tokens, step-up and recovery codes. The invariants of that scope and the tests that hold them:
 
 | # | Invariant | Tests |
 |---|---|---|
@@ -71,22 +71,24 @@ The code covers registration by a signed-in user, login, management of passkeys,
 | 4 | User handle required and matching; credential bound to its collection | routes: `TestLoginRejected`, `TestLoginThroughAnotherCollectionRejected`; `store`: `TestCredentialQueries`; `ceremony`: `TestLoginLookup` |
 | 5 | UV flag enforced when required | `ceremony`: `TestUserVerificationEnforced`; routes: `TestRegisterVerifyRejected`, `TestLoginRejected` |
 | 6 | Counter regression triggers the policy and the hook | `ceremony`: `TestSignCount`; routes: `TestLoginSignCountPolicy` |
-| 7 | Same answer for unknown and known credential (login part) | routes: `TestLoginDoesNotRevealWhetherCredentialExists`, `TestLoginRejected` |
+| 7 | Same answer for unknown and known credential or user; one Argon2id verification on every path of `recovery/redeem` | routes: `TestLoginDoesNotRevealWhetherCredentialExists`, `TestLoginRejected`, `TestRecoveryRedeemRefusalsAreUniform`; `recovery`: `TestHasher` |
+| 8 | A recovery code works once, also in parallel; a new set ends the old one | routes: `TestRecoveryCodeIsSingleUse`, `TestRecoveryCodesGenerate`; `store`: `TestRecoveryCodesRoundTrip`, `TestRecoveryCodeConcurrentUse` |
+| 9 | Redeeming a code gives an enrollment token only | routes: `TestRecoveryRedeem` |
 | 10 | Expired, used and revoked enrollment tokens rejected with one answer; `maxAttempts` failed checks revoke, also under parallel requests; status never consumes | routes: `TestEnrollmentInvalidTokensLookTheSame`, `TestEnrollmentVerifyHook`, `TestEnrollmentAttemptLimitUnderConcurrency`, `TestEnrollmentStatusNeverConsumes`; `store`: `TestEnrollmentStates`, `TestEnrollmentAttempts` |
-| 11 | Additional passkey needs a step-up; step-up token single-use (also concurrently), expiring and bound to its user; another account's passkey cannot produce one | routes: `TestSecondPasskeyNeedsStepUp`, `TestStepUpTokenConcurrentUse`, `TestStepUpRejected`, `TestStepUpCeremony`; `ceremony`: `TestStepUpRejected`; `store`: `TestStepUpRoundTrip`, `TestStepUpExpired`, `TestStepUpConcurrentUse` |
+| 11 | Additional passkey needs a step-up; step-up token single-use (also concurrently), expiring and bound to its user; another account's passkey cannot produce one | routes: `TestSecondPasskeyNeedsStepUp`, `TestStepUpTokenConcurrentUse`, `TestStepUpRejected`, `TestStepUpCeremony`; `ceremony`: `TestStepUpRejected`; `store`: `TestStepUpRoundTrip`, `TestStepUpExpired`, `TestStepUpConcurrentUse`, `TestRecoveryCodesGenerate`, `TestRecoveryRoutesAccessControl` |
 | 12 | Only the name of a credential can be changed through the API | routes: `TestCredentialFieldsCannotBeChangedThroughAPI`, `TestRenameCredential`; `store`: `TestCredentialsAPIRules` |
 | 13 | Last credential cannot be deleted, also concurrently | routes: `TestDeleteCredential`, `TestDeleteLastTwoCredentialsConcurrently` |
 | 14 | Old session token rejected after a reset | routes: `TestEnrollmentRevokeExisting`, `TestRevokeAllCredentials`, `TestEnrollmentCompletedHookCanRefuse` |
 | 15 | No plaintext secrets in the schema | `store`: `TestSchemaHasNoPlaintextSecretFields` |
-| 17 | No secrets in logs or URLs | routes: `TestLogsContainNoSecrets`, `TestEnrollmentSecretsAreNotLogged`, `TestBindingSecretsAreNotLogged`, `TestStepUpTokensAreNotLogged`, `TestRoutesTakeNoSecretsFromTheURL`; `ceremony`: `TestReason` |
+| 17 | No secrets in logs or URLs | routes: `TestLogsContainNoSecrets`, `TestEnrollmentSecretsAreNotLogged`, `TestBindingSecretsAreNotLogged`, `TestStepUpTokensAreNotLogged`, `TestRecoveryCodesAreNotLogged`, `TestRoutesTakeNoSecretsFromTheURL`; `ceremony`: `TestReason`; `recovery`: `TestTokenCannotBePrintedByAccident`, `TestCodeIsRedactedWhereverItIsPrinted` |
 | 19 | No passkey routes for superusers | `TestSuperusersCollectionRejected`, `TestRegisterAccessControl`, `TestLoginRoutesAreScopedToConfiguredCollections` |
-| 21 | Cap on pending challenges (the Argon2id part belongs to 0.2) | `store`: `TestPendingChallengesCap`, `TestPendingChallengesCapUnderConcurrency`; routes: `TestLoginPendingChallengesCap`, `TestRegisterPendingChallengesCap` |
+| 21 | Cap on pending challenges; parallel redeems never exceed `MaxConcurrentHashes` | `store`: `TestPendingChallengesCap`, `TestPendingChallengesCapUnderConcurrency`; routes: `TestLoginPendingChallengesCap`, `TestRegisterPendingChallengesCap`, `TestRecoveryRedeemConcurrencyLimit`; `recovery`: `TestHasherConcurrencyLimit` |
 | 22 | One enrollment token completes one registration, also in parallel; a challenge is bound to the token it was started with | routes: `TestEnrollmentTokenUsedOnlyOnce`, `TestEnrollmentChallengeIsBoundToItsToken`; `store`: `TestEnrollmentConcurrentConsume` |
 | 23 | Backup-eligible flag cannot change | `ceremony`: `TestBackupEligibleChangeRejected`; routes: `TestLoginRejected` |
 | 24 | Bound token refused without its secret, without counting an attempt; secret returned once; one binding under concurrent first calls | routes: `TestEnrollmentBindingThroughStatus`, `TestEnrollmentBindingThroughOptions`, `TestEnrollmentBindingWaitsForASuccessfulRequest`, `TestEnrollmentBindingUnderConcurrency`, `TestEnrollmentBindingMismatchHook`, `TestBindingSecretsAreNotLogged`; `store`: `TestBindEnrollment` |
 | 25 | With the option on, a user cannot delete a passkey without a step-up, through the collection API or the route; `OtherCredential` refuses a step-up signed by the passkey being deleted; the rule follows the option between starts | routes: `TestDeleteCredentialNeedsStepUp`, `TestDeleteCredentialWithOtherCredential`, `TestDeleteCredentialOfAnotherUser`, `TestDeleteLastCredentialWithStepUp`, `TestDeleteCredentialConcurrentUse`, `TestDeleteRuleFollowsTheOption` |
 
-"routes" are the tests of the root package, which run whole ceremonies over HTTP against an in-process PocketBase. Invariants 8 and 9 concern recovery codes, which arrive during 0.2 together with their tests.
+"routes" are the tests of the root package, which run whole ceremonies over HTTP against an in-process PocketBase.
 
 ## 5. Cryptographic parameters
 

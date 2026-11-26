@@ -1,7 +1,7 @@
 // Package recovery holds the secrets that open a path to an account other
-// than a passkey login: single-use tokens here, recovery codes in a later
-// file. It contains no cryptography of its own: randomness comes from
-// crypto/rand, hashing from crypto/sha256, comparison from crypto/subtle.
+// than a passkey login: single-use tokens and recovery codes. It contains no
+// cryptography of its own: randomness comes from crypto/rand, hashing from
+// crypto/sha256 and golang.org/x/crypto/argon2, comparison from crypto/subtle.
 package recovery
 
 import (

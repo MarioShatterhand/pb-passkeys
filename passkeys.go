@@ -9,6 +9,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/hook"
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/ceremony"
+	"github.com/MarioShatterhand/pb-passkeys/internal/recovery"
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
 )
 
@@ -35,6 +36,15 @@ type Module struct {
 	onEnrollmentVerify     *hook.Hook[*EnrollmentVerifyEvent]
 	onEnrollmentCompleted  *hook.Hook[*EnrollmentCompletedEvent]
 	onBindingMismatch      *hook.Hook[*EnrollmentBindingMismatchEvent]
+
+	onRecoveryCodesGenerated *hook.Hook[*RecoveryCodesGeneratedEvent]
+	onRecoveryCodeRedeemed   *hook.Hook[*RecoveryCodeRedeemedEvent]
+	onRecoveryCodeRejected   *hook.Hook[*RecoveryCodeRejectedEvent]
+
+	// argon2id is what new recovery codes are hashed with. hasher is nil
+	// until the server starts, and stays nil when recovery codes are off.
+	argon2id recovery.Argon2idParams
+	hasher   *recovery.Hasher
 }
 
 // Register validates cfg and attaches the module to app. Call it once, before
@@ -84,6 +94,9 @@ func Register(app core.App, cfg Config) (*Module, error) {
 		}
 
 		if err := m.syncDeleteRule(e.App); err != nil {
+			return err
+		}
+		if err := m.startHasher(); err != nil {
 			return err
 		}
 
@@ -150,6 +163,12 @@ func newModule(app core.App, cfg Config) (*Module, error) {
 		onEnrollmentVerify:     &hook.Hook[*EnrollmentVerifyEvent]{},
 		onEnrollmentCompleted:  &hook.Hook[*EnrollmentCompletedEvent]{},
 		onBindingMismatch:      &hook.Hook[*EnrollmentBindingMismatchEvent]{},
+
+		onRecoveryCodesGenerated: &hook.Hook[*RecoveryCodesGeneratedEvent]{},
+		onRecoveryCodeRedeemed:   &hook.Hook[*RecoveryCodeRedeemedEvent]{},
+		onRecoveryCodeRejected:   &hook.Hook[*RecoveryCodeRejectedEvent]{},
+
+		argon2id: recovery.DefaultArgon2idParams,
 	}, nil
 }
 

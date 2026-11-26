@@ -2,7 +2,7 @@
 
 > Passkey (WebAuthn) authentication for [PocketBase](https://pocketbase.io), as a Go module you add to your own PocketBase build.
 >
-> **Status: early development, not released; the first release will be 0.2.** Registering a passkey as a signed-in user and logging in with it work and are tested; enrollment tokens (invitations and resets) work through the Go API; adding another passkey asks for a fresh passkey confirmation (step-up), and deleting one can be set to ask for it too; recovery codes and the TypeScript client are not built yet. The documents in `docs/` describe the full design. Feedback via issues is welcome.
+> **Status: early development, not released; the first release will be 0.2.** Registering a passkey as a signed-in user and logging in with it work and are tested; enrollment tokens (invitations and resets) work through the Go API; adding another passkey asks for a fresh passkey confirmation (step-up), and deleting one can be set to ask for it too; recovery codes work; the TypeScript client is not built yet. The documents in `docs/` describe the full design. Feedback via issues is welcome.
 
 pb-passkeys is an independent, community project. It is **not affiliated with or endorsed by PocketBase** or its author.
 
@@ -15,9 +15,9 @@ pb-passkeys is an independent, community project. It is **not affiliated with or
 | The **standard PocketBase auth response** (token + record) after a passkey login, so the official JS/Dart SDKs, API rules and realtime keep working unchanged | built |
 | Many passkeys per account; users list, rename and delete their own through the normal PocketBase collection API | built |
 | Hooks for the application's own rules (refuse a login, audit a new passkey, react to a suspicious authenticator) | built |
-| One-time recovery codes, stored only as Argon2id hashes | planned for 0.2 |
+| One-time recovery codes, stored only as Argon2id hashes; a code gives the right to register a new passkey, never a session | built, off by default (`RecoveryCodes.Enabled`) |
 | **Enrollment tokens**: a generic, single-use primitive for invitations, admin-assisted account recovery and "lost all my keys" flows, with hooks so your app can add its own checks | works, with optional binding of a token to the first browser that opens it |
-| Optional passkey-only (passwordless) mode | planned for 0.2 |
+| Optional passkey-only (passwordless) mode: a startup check that password and one-time-password sign-in are off | built |
 | A small, dependency-free TypeScript client for the official `pocketbase` JS SDK | planned for 0.3 |
 
 A user's first passkey is added either while they are signed in by another method, or with an enrollment token your application issues (`pk.IssueEnrollment`) and delivers as a link.

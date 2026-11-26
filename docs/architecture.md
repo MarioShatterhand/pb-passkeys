@@ -170,9 +170,11 @@ Non-discoverable login with an `identity` is not part of v0.x, see [open-questio
 
 ### 5.4 Recovery code
 
-`POST .../recovery/redeem` with an identity (email or username) and a code. The module finds the code row by its selector and checks that it belongs to that identity, then runs one Argon2id verification. When the user or selector does not exist, it verifies against a fixed dummy hash instead, so the response time does not reveal which part was wrong. Argon2id verifications run behind a global concurrency limit (`Config.RecoveryCodes.MaxConcurrentHashes`), so a flood of requests queues instead of exhausting memory.
+A signed-in user gets a set of codes from `POST .../recovery-codes` after a step-up (5.5). The codes are hashed before the write transaction starts, because hashing takes a moment and PocketBase runs one write at a time; the transaction then replaces the old set and fires `OnRecoveryCodesGenerated`.
 
-On success the code is marked used and the module returns a short-lived enrollment token (`purpose = recovery_code`, default 15 min, `revokeExisting = false`). It **does not** return a session token. The client immediately continues with 5.3, so a recovery code can only be used to add a new passkey.
+`POST .../recovery/redeem` with an identity (a value of one of the collection's identity fields, the email by default) and a code. The module finds the code row by its selector and checks that it belongs to that identity, then runs one Argon2id verification. When the user or selector does not exist, it verifies against a fixed dummy hash instead, so the response time does not reveal which part was wrong. Only a request that is not well-formed (no identity, or a code of the wrong shape) is refused before the hash; that depends on nothing the server knows. Argon2id verifications run behind a global concurrency limit (`Config.RecoveryCodes.MaxConcurrentHashes`), so a flood of requests queues instead of exhausting memory.
+
+On success the code is marked used, in a transaction that checks again that it was not used meanwhile, and the module returns a short-lived enrollment token (`purpose = recovery_code`, default 15 min, `revokeExisting = false`). It **does not** return a session token. The client immediately continues with 5.3, so a recovery code can only be used to add a new passkey.
 
 ### 5.5 Step-up
 

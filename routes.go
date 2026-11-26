@@ -2,6 +2,7 @@ package passkeys
 
 import (
 	"errors"
+	"net/http"
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
@@ -13,23 +14,33 @@ import (
 // collectionParam is the name of the path parameter that holds the auth collection.
 const collectionParam = "collection"
 
-// modulePaths lists the module's routes, relative to
-// {RoutePrefix}/{collection}. None of them has a path parameter of its own:
-// secrets are sent in JSON bodies only, because URLs end up in request logs.
-var modulePaths = []string{
-	"/register/options",
-	"/register/verify",
-	"/login/options",
-	"/login/verify",
-	"/enrollment/status",
-	"/step-up/options",
-	"/step-up/verify",
-	"/credentials/delete",
+// route is one of the module's routes, relative to {RoutePrefix}/{collection}.
+type route struct {
+	method string
+	path   string
+}
+
+// moduleRoutes lists the module's routes. None of them has a path parameter
+// of its own: secrets are sent in JSON bodies only, because URLs end up in
+// request logs. The one GET route takes no input besides the auth token.
+var moduleRoutes = []route{
+	{http.MethodPost, "/register/options"},
+	{http.MethodPost, "/register/verify"},
+	{http.MethodPost, "/login/options"},
+	{http.MethodPost, "/login/verify"},
+	{http.MethodPost, "/enrollment/status"},
+	{http.MethodPost, "/step-up/options"},
+	{http.MethodPost, "/step-up/verify"},
+	{http.MethodPost, "/credentials/delete"},
+	{http.MethodPost, "/recovery-codes"},
+	{http.MethodGet, "/recovery-codes/status"},
+	{http.MethodPost, "/recovery/redeem"},
 }
 
 // bindRoutes mounts the module's routes as {RoutePrefix}/{collection}/...
-// All of them are POST. The credentials/delete route exists only when
-// deleting a passkey needs a step-up; otherwise the collection API does it.
+// A route of an optional feature exists only when the feature is on:
+// credentials/delete when deleting a passkey needs a step-up (otherwise the
+// collection API does it), the recovery routes when recovery codes are enabled.
 func (m *Module) bindRoutes(e *core.ServeEvent) {
 	group := e.Router.Group(m.cfg.RoutePrefix + "/{" + collectionParam + "}")
 
@@ -47,9 +58,15 @@ func (m *Module) bindRoutes(e *core.ServeEvent) {
 		handlers["/credentials/delete"] = m.handleCredentialDelete
 	}
 
-	for _, path := range modulePaths {
-		if handler, ok := handlers[path]; ok {
-			group.POST(path, handler)
+	if m.cfg.RecoveryCodes.Enabled {
+		handlers["/recovery-codes"] = m.handleRecoveryCodesGenerate
+		handlers["/recovery-codes/status"] = m.handleRecoveryCodesStatus
+		handlers["/recovery/redeem"] = m.handleRecoveryRedeem
+	}
+
+	for _, r := range moduleRoutes {
+		if handler, ok := handlers[r.path]; ok {
+			group.Route(r.method, r.path, handler)
 		}
 	}
 }

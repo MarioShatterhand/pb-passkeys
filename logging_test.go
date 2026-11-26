@@ -350,9 +350,9 @@ func TestRoutesTakeNoSecretsFromTheURL(t *testing.T) {
 	wantLoginFailed(t, rec.Code, rec.Body.Bytes())
 
 	// The routes the module binds: each is {prefix}/{collection}/<fixed words>.
-	for _, path := range modulePaths {
-		if strings.Count(path, "{") != 0 {
-			t.Errorf("route %q has a path parameter besides the collection", path)
+	for _, r := range moduleRoutes {
+		if strings.Count(r.path, "{") != 0 {
+			t.Errorf("route %q has a path parameter besides the collection", r.path)
 		}
 	}
 }

@@ -197,3 +197,34 @@ func ExampleModule_OnEnrollmentVerify() {
 		return e.Next()
 	})
 }
+
+// Recovery codes are off until they are enabled. The hooks are where the
+// application tells the user what happened to their codes, and where failed
+// attempts become visible.
+func ExampleModule_OnRecoveryCodeRedeemed() {
+	app := pocketbase.New()
+
+	pk := passkeys.MustRegister(app, passkeys.Config{
+		RPID:            "example.com",
+		RPDisplayName:   "Example",
+		RPOrigins:       []string{"https://example.com"},
+		AuthCollections: []string{"users"},
+		RecoveryCodes:   passkeys.RecoveryCodesConfig{Enabled: true},
+	})
+
+	// notify sends a message to the user through the application's own channel.
+	notify := func(email, message string) {}
+
+	pk.OnRecoveryCodeRedeemed().BindFunc(func(e *passkeys.RecoveryCodeRedeemedEvent) error {
+		notify(e.Record.Email(), fmt.Sprintf("A recovery code was used. %d are left.", e.Remaining))
+
+		return e.Next()
+	})
+
+	pk.OnRecoveryCodeRejected().BindFunc(func(e *passkeys.RecoveryCodeRejectedEvent) error {
+		// One line per refused attempt, for tools that ban by log.
+		e.App.Logger().Warn("recovery code refused", "ip", e.RealIP(), "reason", e.Reason)
+
+		return e.Next()
+	})
+}
