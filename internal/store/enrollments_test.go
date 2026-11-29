@@ -424,3 +424,105 @@ func TestBindEnrollment(t *testing.T) {
 		t.Errorf("binding a revoked enrollment: %v, %v", bound, err)
 	}
 }
+
+// Security invariant 10 at the level of the store: revoking a user's
+// enrollments leaves none of them usable, and touches nothing else.
+func TestListAndRevokeEnrollmentsOf(t *testing.T) {
+	app := newMigratedApp(t)
+	defer app.Cleanup()
+
+	const owner = "user00000000001"
+
+	create := func(hash, recordRef, purpose string) *core.Record {
+		t.Helper()
+
+		record, err := store.CreateEnrollment(app, names, store.NewEnrollment{
+			CollectionRef: membersRef, RecordRef: recordRef, TokenHash: hash,
+			Purpose: purpose, ExpiresAt: time.Now().Add(time.Hour), MaxAttempts: 3,
+		})
+		if err != nil {
+			t.Fatalf("CreateEnrollment: %v", err)
+		}
+
+		return record
+	}
+
+	invite := create("hash-1", owner, "invite")
+	reset := create("hash-2", owner, "reset")
+	used := create("hash-3", owner, "invite")
+	expired := create("hash-4", owner, "invite")
+	revokedBefore := create("hash-5", owner, "invite")
+	other := create("hash-6", "user00000000002", "invite")
+
+	setDate(t, app, used, store.FieldConsumedAt, time.Now().Add(-time.Minute))
+	setDate(t, app, expired, store.FieldExpiresAt, time.Now().Add(-time.Minute))
+
+	longAgo := time.Now().Add(-time.Hour)
+	setDate(t, app, revokedBefore, store.FieldRevokedAt, longAgo)
+
+	listed, err := store.ListEnrollments(app, names, membersRef, owner)
+	if err != nil || len(listed) != 5 {
+		t.Fatalf("ListEnrollments = %d rows, %v; want 5", len(listed), err)
+	}
+	for _, record := range listed {
+		if record.Id == other.Id {
+			t.Errorf("the list holds another user's enrollment")
+		}
+	}
+
+	// The same record ID in another collection is another user.
+	if listed, err := store.ListEnrollments(app, names, "othercollection", owner); err != nil || len(listed) != 0 {
+		t.Errorf("ListEnrollments for another collection = %d rows, %v; want 0", len(listed), err)
+	}
+
+	usable := func(id string) error {
+		t.Helper()
+
+		record, err := store.FindEnrollment(app, names, id)
+		if err != nil {
+			t.Fatalf("FindEnrollment: %v", err)
+		}
+
+		return store.EnrollmentUsable(record, time.Now())
+	}
+
+	// Limited to a purpose that only one usable enrollment has.
+	if n, err := store.RevokeEnrollmentsOf(app, names, membersRef, owner, []string{"reset", "nothing"}); err != nil || n != 1 {
+		t.Fatalf("RevokeEnrollmentsOf(reset) = %d, %v; want 1", n, err)
+	}
+	if err := usable(reset.Id); !errors.Is(err, store.ErrEnrollmentRevoked) {
+		t.Errorf("reset: %v, want ErrEnrollmentRevoked", err)
+	}
+	if err := usable(invite.Id); err != nil {
+		t.Errorf("invite after revoking another purpose: %v", err)
+	}
+
+	// Without purposes: everything that is still usable, and only that.
+	if n, err := store.RevokeEnrollmentsOf(app, names, membersRef, owner, nil); err != nil || n != 1 {
+		t.Fatalf("RevokeEnrollmentsOf = %d, %v; want 1", n, err)
+	}
+	if err := usable(invite.Id); !errors.Is(err, store.ErrEnrollmentRevoked) {
+		t.Errorf("invite: %v, want ErrEnrollmentRevoked", err)
+	}
+
+	// Used, expired and already revoked enrollments keep their state.
+	if err := usable(used.Id); !errors.Is(err, store.ErrEnrollmentConsumed) {
+		t.Errorf("used: %v, want ErrEnrollmentConsumed", err)
+	}
+	if err := usable(expired.Id); !errors.Is(err, store.ErrEnrollmentExpired) {
+		t.Errorf("expired: %v, want ErrEnrollmentExpired", err)
+	}
+
+	again, err := store.FindEnrollment(app, names, revokedBefore.Id)
+	if err != nil || time.Since(again.GetDateTime(store.FieldRevokedAt).Time()) < 30*time.Minute {
+		t.Errorf("an enrollment revoked earlier was revoked again (%v)", err)
+	}
+
+	if err := usable(other.Id); err != nil {
+		t.Errorf("another user's enrollment: %v", err)
+	}
+
+	if n, err := store.RevokeEnrollmentsOf(app, names, membersRef, owner, nil); err != nil || n != 0 {
+		t.Errorf("a second RevokeEnrollmentsOf = %d, %v; want 0", n, err)
+	}
+}

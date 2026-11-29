@@ -132,7 +132,7 @@ A code has two parts: a short random **selector** used only to find the row, and
 | `bindingHash`, `boundAt` | SHA-256 of the binding secret and the time of binding; empty until the first use |
 | `meta` | json, hidden; application data for hooks (e.g. a hash of a phone code) |
 
-No API access. Applications create enrollments through the Go API (`pk.IssueEnrollment`) from their own routes or admin tooling. A row stays after the token was used, revoked or expired, for audit, and is removed by the cleanup job 30 days after its expiry.
+No API access. Applications create enrollments through the Go API (`pk.IssueEnrollment`) from their own routes or admin tooling. They read and revoke them through it as well (`pk.ListEnrollments`, `pk.RevokeEnrollment`, `pk.RevokeEnrollments`), so that an application does not depend on the fields of this collection. A row stays after the token was used, revoked or expired, for audit, and is removed by the cleanup job 30 days after its expiry.
 
 ## 5. Flows
 

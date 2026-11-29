@@ -164,6 +164,9 @@ tok, err := pk.IssueEnrollment(app, passkeys.EnrollmentRequest{
 // tok.Token is plaintext, returned only here. tok.ExpiresAt, tok.ID.
 
 pk.RevokeEnrollment(app, tok.ID)           // ErrEnrollmentNotFound for an unknown ID
+pk.ListEnrollments(app, userRecord)        // []*Enrollment, oldest first, in every state; e.Usable(time.Now())
+pk.RevokeEnrollments(app, userRecord)      // revokes every usable token of the user; returns how many
+pk.RevokeEnrollments(app, userRecord, "admin_reset") // only tokens with one of the given purposes
 pk.RevokeAllCredentials(app, userRecord)   // also deletes codes, rotates tokenKey
 pk.ListCredentials(userRecord)             // records of passkey_credentials, oldest first
 
@@ -193,6 +196,21 @@ err := app.RunInTransaction(func(txApp core.App) error {
 ```
 
 `RevokeExisting` and `RevokeAllCredentials` sign the user out by rotating the record's `tokenKey`. Deleting a user record deletes its enrollment tokens and recovery codes with it.
+
+`ListEnrollments` returns the same `Enrollment` view that hooks get, with `CreatedAt`, `ConsumedAt` and `RevokedAt` (zero when that did not happen); `Usable(now)` is true for a token that was not used, not revoked and has not expired. Used, revoked and expired tokens stay in the list until the cleanup job removes them. The tokens themselves cannot be listed, only their IDs. `Meta` is what the application stored and may hold data that must not be displayed.
+
+`RevokeEnrollments` without purposes also revokes the token from a redeemed recovery code (`passkeys.PurposeRecoveryCode`). For the rule "a new link ends the earlier ones", revoke and issue in one transaction, so that at no moment two tokens work:
+
+```go
+err := app.RunInTransaction(func(txApp core.App) error {
+	if _, err := pk.RevokeEnrollments(txApp, user, "admin_reset"); err != nil {
+		return err
+	}
+
+	tok, err = pk.IssueEnrollment(txApp, passkeys.EnrollmentRequest{Record: user, Purpose: "admin_reset"})
+	return err
+})
+```
 
 ### Step-up in routes of the application
 

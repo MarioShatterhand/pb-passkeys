@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
@@ -215,6 +216,66 @@ func RevokeEnrollment(app core.App, names Names, id string) error {
 
 		return saveEnrollment(txApp, record)
 	})
+}
+
+// ListEnrollments returns the enrollments of one user, oldest first, in
+// whatever state: a row is kept after use, revocation or expiry until the
+// cleanup job removes it.
+func ListEnrollments(app core.App, names Names, collectionRef, recordRef string) ([]*core.Record, error) {
+	records := []*core.Record{}
+
+	err := app.RecordQuery(names.Enrollments).
+		AndWhere(ownerExp(collectionRef, recordRef)).
+		OrderBy("[["+FieldCreated+"]] ASC", "[[id]] ASC").
+		All(&records)
+	if err != nil {
+		return nil, fmt.Errorf("store: list enrollments: %w", err)
+	}
+
+	return records, nil
+}
+
+// RevokeEnrollmentsOf revokes the enrollments of one user that can still be
+// used and returns how many it revoked. With purposes, only enrollments with
+// one of them are revoked. Finding and revoking run in one transaction, so no
+// enrollment that existed when the call started stays usable.
+func RevokeEnrollmentsOf(app core.App, names Names, collectionRef, recordRef string, purposes []string) (int, error) {
+	revoked := 0
+
+	err := app.RunInTransaction(func(txApp core.App) error {
+		revoked = 0
+
+		records, err := ListEnrollments(txApp, names, collectionRef, recordRef)
+		if err != nil {
+			return err
+		}
+
+		now := time.Now()
+
+		for _, record := range records {
+			if EnrollmentUsable(record, now) != nil {
+				continue
+			}
+			if len(purposes) > 0 && !slices.Contains(purposes, record.GetString(FieldPurpose)) {
+				continue
+			}
+
+			record.Set(FieldRevokedAt, types.NowDateTime())
+
+			if err := saveEnrollment(txApp, record); err != nil {
+				return err
+			}
+
+			revoked++
+		}
+
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return revoked, nil
 }
 
 // ConsumeEnrollment reads the enrollment again, checks that it is still

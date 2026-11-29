@@ -16,8 +16,9 @@ import (
 
 // Errors of the enrollment API.
 var (
-	// ErrInvalidEnrollmentRequest is wrapped by the errors [Module.IssueEnrollment]
-	// returns for a request it cannot accept.
+	// ErrInvalidEnrollmentRequest is wrapped by the errors that
+	// [Module.IssueEnrollment] and the other enrollment functions return for
+	// a request they cannot accept.
 	ErrInvalidEnrollmentRequest = errors.New("passkeys: invalid enrollment request")
 
 	// ErrEnrollmentNotFound is returned by [Module.RevokeEnrollment] for an
@@ -94,7 +95,8 @@ type IssuedEnrollment struct {
 	ExpiresAt time.Time
 }
 
-// Enrollment is the view of an enrollment that hooks get.
+// Enrollment is the view of an enrollment that hooks and
+// [Module.ListEnrollments] give. It never holds the token.
 type Enrollment struct {
 	// ID identifies the enrollment.
 	ID string
@@ -122,6 +124,21 @@ type Enrollment struct {
 	// zero time while the token is not bound.
 	BindToFirstDevice bool
 	BoundAt           time.Time
+
+	// CreatedAt is when the token was issued.
+	CreatedAt time.Time
+
+	// ConsumedAt is when a passkey was registered with the token, and
+	// RevokedAt is when the token was revoked, by the application or because
+	// MaxAttempts was reached. Each is the zero time when that did not happen.
+	ConsumedAt time.Time
+	RevokedAt  time.Time
+}
+
+// Usable reports whether the token can still be used at the given moment: it
+// was not used, not revoked and has not expired.
+func (e *Enrollment) Usable(now time.Time) bool {
+	return e.ConsumedAt.IsZero() && e.RevokedAt.IsZero() && now.Before(e.ExpiresAt)
 }
 
 // RequestInfo is what the module tells a hook about a request that it
@@ -325,6 +342,64 @@ func (m *Module) RevokeEnrollment(app core.App, id string) error {
 	return nil
 }
 
+// ListEnrollments returns the enrollments of a user, oldest first: those that
+// can still be used and those that were used, revoked or have expired, until
+// the cleanup job removes them. [Enrollment.Usable] tells them apart. The
+// tokens themselves cannot be listed; the module stores only hashes.
+//
+// Enrollment.Meta is what the application stored with the token and may hold
+// data that must not be shown to anyone, such as the hash of an extra factor.
+func (m *Module) ListEnrollments(app core.App, record *core.Record) ([]*Enrollment, error) {
+	if err := m.checkEnrollmentOwner(app, record); err != nil {
+		return nil, err
+	}
+
+	records, err := store.ListEnrollments(app, m.names, record.Collection().Id, record.Id)
+	if err != nil {
+		return nil, fmt.Errorf("passkeys: list enrollments: %w", err)
+	}
+
+	views := make([]*Enrollment, 0, len(records))
+	for _, r := range records {
+		views = append(views, enrollmentView(r))
+	}
+
+	return views, nil
+}
+
+// RevokeEnrollments makes every enrollment token of a user that can still be
+// used unusable and returns how many it revoked. With purposes, only tokens
+// issued with one of them are revoked; without, all are, including the token
+// from a redeemed recovery code ([PurposeRecoveryCode]).
+//
+// The tokens are found and revoked in one transaction. To replace a user's
+// open tokens by a new one, call it and [Module.IssueEnrollment] with the
+// same transaction as app, so that at no moment two of them work.
+//
+// A registration that is in progress with a revoked token cannot finish.
+func (m *Module) RevokeEnrollments(app core.App, record *core.Record, purposes ...string) (int, error) {
+	if err := m.checkEnrollmentOwner(app, record); err != nil {
+		return 0, err
+	}
+
+	revoked, err := store.RevokeEnrollmentsOf(app, m.names, record.Collection().Id, record.Id, purposes)
+	if err != nil {
+		return 0, fmt.Errorf("passkeys: revoke enrollments: %w", err)
+	}
+
+	return revoked, nil
+}
+
+// checkEnrollmentOwner refuses a call that is not about a saved user of one
+// of the configured auth collections.
+func (m *Module) checkEnrollmentOwner(app core.App, record *core.Record) error {
+	if app == nil || record == nil || record.IsNew() || !m.isPasskeyCollection(record.Collection()) {
+		return fmt.Errorf("%w: record must be a saved record of one of Config.AuthCollections", ErrInvalidEnrollmentRequest)
+	}
+
+	return nil
+}
+
 // RevokeAllCredentials removes every passkey and recovery code of a user and
 // signs the user out everywhere, in one transaction. Signing out works by
 // rotating the record's token key, which also invalidates the user's pending
@@ -335,8 +410,8 @@ func (m *Module) RevokeEnrollment(app core.App, id string) error {
 // another sign-in method, if the collection has one). [Module.OnCredentialDeleted]
 // does not fire.
 func (m *Module) RevokeAllCredentials(app core.App, record *core.Record) error {
-	if app == nil || record == nil || record.IsNew() || !m.isPasskeyCollection(record.Collection()) {
-		return fmt.Errorf("%w: record must be a saved record of one of Config.AuthCollections", ErrInvalidEnrollmentRequest)
+	if err := m.checkEnrollmentOwner(app, record); err != nil {
+		return err
 	}
 
 	return app.RunInTransaction(func(txApp core.App) error {
@@ -396,6 +471,10 @@ func enrollmentView(record *core.Record) *Enrollment {
 
 		BindToFirstDevice: record.GetBool(store.FieldBindToFirstDevice),
 		BoundAt:           record.GetDateTime(store.FieldBoundAt).Time(),
+
+		CreatedAt:  record.GetDateTime(store.FieldCreated).Time(),
+		ConsumedAt: record.GetDateTime(store.FieldConsumedAt).Time(),
+		RevokedAt:  record.GetDateTime(store.FieldRevokedAt).Time(),
 	}
 
 	_ = record.UnmarshalJSONField(store.FieldMeta, &view.Meta)
