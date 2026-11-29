@@ -1,0 +1,25 @@
+version: 2
+
+updates:
+  # PocketBase is left out: go.mod keeps the lowest supported version on
+  # purpose (docs/versioning.md). The pocketbase-latest workflow tests the
+  # newest one every week.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: github.com/pocketbase/pocketbase
+    commit-message:
+      prefix: chore
+    open-pull-requests-limit: 5
+
+  # Actions are pinned by commit SHA; Dependabot updates the SHA and the
+  # version comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    open-pull-requests-limit: 5

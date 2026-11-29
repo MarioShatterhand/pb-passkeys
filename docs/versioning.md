@@ -13,8 +13,8 @@ PocketBase is pre-1.0 and changes its Go API between minor releases. Policy:
 
 - Each pb-passkeys minor release supports a stated **range of PocketBase minor versions**. The first release (0.2) supports only the PocketBase minor that is current at that time. From then on, when a new PocketBase minor appears, the previous one stays supported, so the range is at least the **current and previous** minor.
 - `go.mod` requires the lowest supported PocketBase version. Users may upgrade PocketBase within the supported range without upgrading this module.
-- CI runs the full Go test suite against the lowest supported patch and the latest patch of every supported minor (matrix in `.github/workflows/ci.yml`).
-- A scheduled CI job (weekly) tests against the newest PocketBase release and opens an issue when it fails, so breakage is found before users report it.
+- CI runs the full Go test suite against the version in `go.mod`, the lowest supported one, on every push (`.github/workflows/ci.yml`). Once more than one PocketBase minor is supported, it will run against the lowest and the latest patch of each.
+- A scheduled CI job (weekly, `.github/workflows/pocketbase-latest.yml`) tests against the newest PocketBase release and opens an issue when it fails, so breakage is found before users report it. Dependabot proposes updates of the other dependencies and of the GitHub Actions; it leaves PocketBase alone, because `go.mod` keeps the lowest supported version.
 - The README has a compatibility table:
 
 | pb-passkeys | PocketBase | Go | go-webauthn |
@@ -39,7 +39,7 @@ The scope of 0.1 was built but never tagged. Without invitations and account rec
 
 ## 4. Release process
 
-1. All CI green on `main`, including the PocketBase matrix.
+1. All CI green on `main`, and the last weekly run against the newest PocketBase release.
 2. Update `CHANGELOG.md` and the compatibility table.
 3. Signed tag `vX.Y.Z`; the release workflow publishes the npm package with provenance and attaches binaries (from 0.4).
 4. Security fixes: patch release for the latest minor; backport to the previous minor while it is still listed as supported.

@@ -50,4 +50,5 @@ Testing and project:
 - Package `passkeystest`: a software authenticator for tests (ES256, `none` attestation) that produces real WebAuthn registration and assertion responses. It is public, so that applications can test their own hooks and routes against real ceremonies.
 - Documentation: architecture, API, threat model with the tests behind every security invariant, versioning policy, and the assumptions about PocketBase and go-webauthn that were verified in source (`docs/`).
 - Secret scanning with gitleaks: pre-commit hook in `.githooks/` and a CI workflow.
+- A weekly CI run against the newest PocketBase release that opens an issue when the tests fail, and Dependabot for the other Go dependencies and the GitHub Actions.
 - Code of Conduct: Contributor Covenant 3.0.

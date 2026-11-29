@@ -1,0 +1,71 @@
+name: pocketbase-latest
+
+# Runs the tests against the newest PocketBase release once a week, so that a
+# release that breaks the module is found before a user reports it. go.mod
+# keeps the lowest supported version, which ci.yml tests on every push.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays, 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.upgrade.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Upgrade PocketBase to the newest release
+        id: upgrade
+        run: |
+          go get github.com/pocketbase/pocketbase@latest
+          go mod tidy
+          echo "version=$(go list -m -f '{{.Version}}' github.com/pocketbase/pocketbase)" >> "$GITHUB_OUTPUT"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+  # A separate job, so that the job which runs the code of a new dependency
+  # version holds no token that can write.
+  report:
+    needs: test
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue unless one is open already
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.test.outputs.version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Tests fail against the newest PocketBase release"
+
+          open="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq 'length')"
+          if [ "${open}" != "0" ]; then
+            echo "An issue is open already."
+            exit 0
+          fi
+
+          gh issue create --title "${title}" --body "The weekly run against the newest PocketBase release failed.
+
+          - PocketBase version: ${VERSION:-could not be determined}
+          - Run: ${RUN_URL}
+
+          See docs/versioning.md for the compatibility policy."
