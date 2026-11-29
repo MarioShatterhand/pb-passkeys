@@ -4,6 +4,7 @@
 
 - Semantic versioning for both the Go module and the npm client, released together with the same version number.
 - `v0.x`: breaking changes are allowed in minor releases and are listed under **Breaking** in `CHANGELOG.md`.
+- The public API of the Go module is package `passkeys` and package `passkeystest`. The test authenticator is public so that applications can use it in their own tests, which makes it part of the versioned API: a change that breaks tests of an application is a breaking change and is listed as one. Packages under `internal/` are not part of the API.
 - `v1.0.0` after the security checklist in [security.md](security.md#7-before-10) is done. Not tied to PocketBase reaching 1.0.
 
 ## 2. PocketBase compatibility

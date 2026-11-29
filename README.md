@@ -18,6 +18,7 @@ pb-passkeys is an independent, community project. It is **not affiliated with or
 | One-time recovery codes, stored only as Argon2id hashes; a code gives the right to register a new passkey, never a session | built, off by default (`RecoveryCodes.Enabled`) |
 | **Enrollment tokens**: a generic, single-use primitive for invitations, admin-assisted account recovery and "lost all my keys" flows, with hooks so your app can add its own checks | works, with optional binding of a token to the first browser that opens it |
 | Optional passkey-only (passwordless) mode: a startup check that password and one-time-password sign-in are off | built |
+| Package `passkeystest`: a software authenticator that produces real WebAuthn responses, so your Go tests run whole ceremonies against your own hooks and routes without a browser | built |
 | A small, dependency-free TypeScript client for the official `pocketbase` JS SDK | planned for 0.3 |
 
 A user's first passkey is added either while they are signed in by another method, or with an enrollment token your application issues (`pk.IssueEnrollment`) and delivers as a link.
@@ -70,6 +71,10 @@ const pk = passkeys(pb, { collection: "users" });
 await pk.login();            // discoverable credential, no email needed
 console.log(pb.authStore.record);
 ```
+
+## Testing your application
+
+Import `github.com/MarioShatterhand/pb-passkeys/passkeystest` in your Go tests. It plays the browser and the authenticator: it answers the options of `register/options`, `login/options` and `step-up/options` with responses the module verifies for real. See [docs/api.md](docs/api.md#testing-an-application-that-uses-the-module) and the runnable example of the package.
 
 ## Requirements
 

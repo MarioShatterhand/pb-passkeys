@@ -271,6 +271,40 @@ se.Router.POST("/api/app/sign-out-everywhere", func(e *core.RequestEvent) error 
 - With a transaction as `app`, the token is deleted as part of it: a rollback leaves the token usable. A route that wants a refused token to stay used up must not roll back because of the refusal.
 - `StepUp.CredentialRecordID` is the record ID of the passkey that signed, for rules such as "confirm with a different passkey than the one this action is about".
 
+### Testing an application that uses the module
+
+Package `passkeystest` is a software authenticator: it stands in for the browser and the authenticator and produces real WebAuthn responses with ES256 signatures. With it an application tests its own hooks and routes in Go, against the module's actual verification, without a browser.
+
+A test starts PocketBase in-process (`tests.NewTestApp`), registers the module the way the application does, builds the HTTP handler, and then for every ceremony passes the options of the server to the authenticator and its answer back:
+
+```go
+phone := passkeystest.New()
+
+// options: the decoded answer of register/options
+attestation, err := phone.Create(passkeystest.CreateOptions{
+	RPID:       options.RP.ID,
+	Origin:     "https://example.com", // one of Config.RPOrigins
+	Challenge:  options.Challenge,     // as it appears in the JSON
+	UserHandle: userHandle,            // options.User.ID, base64url-decoded
+})
+// POST register/verify with {"credential": attestation.JSON, "name": "Phone"}
+
+// options: the decoded answer of login/options or step-up/options
+assertion, err := phone.Get(passkeystest.GetOptions{
+	RPID:      options.RPID,
+	Origin:    "https://example.com",
+	Challenge: options.Challenge,
+})
+// POST login/verify or step-up/verify with {"credential": assertion.JSON}
+```
+
+The example of the package (`passkeystest/example_test.go`, shown by `go doc` and on pkg.go.dev) is a complete, runnable version: a registration and a login over the module's routes.
+
+- One `Authenticator` is one device. It keeps the passkeys it created, so the same value must be used for the registration and the later logins of a user.
+- The exported fields (`UserVerified`, `BackupEligible`, `BackupState`, `ZeroSignCount`, `Attachment`, `Transports`, ...) and `SetSignCount` shape the next responses, also into ones the server must refuse: a response without user verification, a sign counter that runs behind (a cloned authenticator), a synced passkey.
+- Credentials are ES256 with `none` attestation.
+- The package is for tests only: private keys live in memory, and nothing in it is a client for a real authenticator.
+
 ## 4. Hooks
 
 All hooks are `*hook.Hook[*Event]` from `github.com/pocketbase/pocketbase/tools/hook`. Handlers must call `e.Next()`; returning an error aborts the operation and the client gets a generic error. A handler that wants the client to see a specific status and message returns a PocketBase API error (for example `e.ForbiddenError(...)`), which is passed through unchanged. Hooks that run inside a transaction carry the transaction as `e.App`; database work done through it is rolled back together with the operation. PocketBase writes the error message and data of failed requests to its request log, so errors returned from hooks and handlers must never contain a secret.
