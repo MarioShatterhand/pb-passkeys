@@ -181,6 +181,7 @@ On success the code is marked used, in a transaction that checks again that it w
 1. `POST .../step-up/options` with the user's PocketBase token. Creates a `step_up` challenge bound to that user, with `allowCredentials` set to the user's credentials.
 2. `navigator.credentials.get()`.
 3. `POST .../step-up/verify` with the user's token. The assertion must come from a credential owned by the **same** signed-in user; an assertion from another account is rejected even if valid. On success the module returns a one-time `stepUpToken` (stored hashed in `passkey_step_ups` together with the credential that signed, default TTL 5 min).
+4. The client sends the `stepUpToken` in the JSON body of the request that needs it. That is a route of the module (5.2, 5.4, 5.6) or a route of the application, which checks the token with `Module.ConsumeStepUp`. Either way the token is deleted when it is presented.
 
 ### 5.6 Deleting a credential
 

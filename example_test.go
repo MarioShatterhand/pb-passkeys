@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 
 	"github.com/pocketbase/pocketbase"
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
 	passkeys "github.com/MarioShatterhand/pb-passkeys"
@@ -226,5 +228,49 @@ func ExampleModule_OnRecoveryCodeRedeemed() {
 		e.App.Logger().Warn("recovery code refused", "ip", e.RealIP(), "reason", e.Reason)
 
 		return e.Next()
+	})
+}
+
+// A route of the application that must be confirmed with a passkey. The
+// client runs step-up/options and step-up/verify first and sends the token it
+// got in the JSON body.
+func ExampleModule_ConsumeStepUp() {
+	app := pocketbase.New()
+
+	pk := passkeys.MustRegister(app, passkeys.Config{
+		RPID:            "example.com",
+		RPDisplayName:   "Example",
+		RPOrigins:       []string{"https://example.com"},
+		AuthCollections: []string{"users"},
+	})
+
+	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		se.Router.POST("/api/app/sign-out-everywhere", func(e *core.RequestEvent) error {
+			var body struct {
+				StepUpToken string `json:"stepUpToken"`
+			}
+			if err := e.BindBody(&body); err != nil {
+				return e.BadRequestError("", nil)
+			}
+
+			// Inside the transaction the token is used up together with the action.
+			err := e.App.RunInTransaction(func(txApp core.App) error {
+				if _, err := pk.ConsumeStepUp(txApp, e.Auth, body.StepUpToken); err != nil {
+					return err
+				}
+
+				return pk.RevokeAllCredentials(txApp, e.Auth)
+			})
+			if errors.Is(err, passkeys.ErrStepUpRequired) {
+				return e.ForbiddenError("This action must be confirmed with a passkey.", nil)
+			}
+			if err != nil {
+				return e.InternalServerError("", err)
+			}
+
+			return e.NoContent(http.StatusNoContent)
+		}).Bind(apis.RequireAuth("users"))
+
+		return se.Next()
 	})
 }

@@ -167,6 +167,10 @@ pk.RevokeEnrollment(app, tok.ID)           // ErrEnrollmentNotFound for an unkno
 pk.RevokeAllCredentials(app, userRecord)   // also deletes codes, rotates tokenKey
 pk.ListCredentials(userRecord)             // records of passkey_credentials, oldest first
 
+// Step-up in the application's own routes.
+stepUp, err := pk.ConsumeStepUp(app, userRecord, token) // ErrStepUpRequired for every token that is not acceptable
+// stepUp.CredentialRecordID: the passkey that signed. stepUp.ExpiresAt.
+
 passkeys.CredentialKind(credRecord)        // KindSynced | KindDevice | KindSecurityKey | KindUnknown; display only
 ```
 
@@ -189,6 +193,38 @@ err := app.RunInTransaction(func(txApp core.App) error {
 ```
 
 `RevokeExisting` and `RevokeAllCredentials` sign the user out by rotating the record's `tokenKey`. Deleting a user record deletes its enrollment tokens and recovery codes with it.
+
+### Step-up in routes of the application
+
+`ConsumeStepUp` lets a route of the application ask for the same confirmation the module asks for before it adds or deletes a passkey. The client runs `step-up/options` and `step-up/verify` and sends the `stepUpToken` in the JSON body of the application's request (never in the path or query string):
+
+```go
+se.Router.POST("/api/app/sign-out-everywhere", func(e *core.RequestEvent) error {
+	var body struct {
+		StepUpToken string `json:"stepUpToken"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError("", nil)
+	}
+
+	_, err := pk.ConsumeStepUp(e.App, e.Auth, body.StepUpToken)
+	if errors.Is(err, passkeys.ErrStepUpRequired) {
+		return e.ForbiddenError("This action must be confirmed with a passkey.", nil)
+	}
+	if err != nil {
+		return e.InternalServerError("", err)
+	}
+
+	// ... the action
+	return e.NoContent(http.StatusNoContent)
+}).Bind(apis.RequireAuth("users"))
+```
+
+- `ErrStepUpRequired` covers a token that is missing, malformed, unknown, already used, expired or issued to another user. The reasons are not told apart. Any other error means the call itself failed (for example a record that is not a saved record of one of `AuthCollections`) and says nothing about the token.
+- A token works once and is deleted when it is presented, also when it is refused. An action that must stay open for a while after one confirmation (for example a page that may be viewed for five minutes) needs state of the application's own: consume the token once and remember the moment.
+- A token is not tied to an action. One that a client got for a route of the application is also accepted by the module's routes, and the other way round, until one of them uses it up.
+- With a transaction as `app`, the token is deleted as part of it: a rollback leaves the token usable. A route that wants a refused token to stay used up must not roll back because of the refusal.
+- `StepUp.CredentialRecordID` is the record ID of the passkey that signed, for rules such as "confirm with a different passkey than the one this action is about".
 
 ## 4. Hooks
 
