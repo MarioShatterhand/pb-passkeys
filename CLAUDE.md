@@ -24,7 +24,7 @@ Read before changing anything substantial:
 7. **Every security invariant marked (T) in `docs/security.md` needs a test.** A PR that touches `ceremony/`, `recovery/` or `store/` without tests is incomplete.
 8. Keep dependencies minimal. Adding a Go or npm dependency needs a sentence in the PR explaining why.
 
-## Layout (planned)
+## Layout
 
 ```
 /                 Go module root (package passkeys: Register, Config validation, hooks, HTTP handlers)
@@ -32,13 +32,13 @@ internal/ceremony go-webauthn wrapper
 internal/store    collections, migrations, queries, cleanup jobs
 internal/recovery recovery codes, enrollment tokens, step-up
 passkeystest/     public software authenticator for tests, also for applications that use the module (ES256, "none" attestation)
-client/           TypeScript client (npm package), Vitest tests
-examples/minimal  example app, target of Playwright E2E
+client/           TypeScript client (npm package), Vitest tests; planned for 0.3, does not exist yet
+examples/minimal  example app, target of Playwright E2E; planned for 0.3, does not exist yet
 docs/             design documents
 .githooks/        pre-commit hook (gitleaks); enable with `git config core.hooksPath .githooks`
 ```
 
-## Commands (once code exists)
+## Commands
 
 ```sh
 go test -race ./...                     # unit + integration (in-process PocketBase with a temp data dir)
@@ -46,6 +46,7 @@ go vet ./... && golangci-lint run
 govulncheck ./...
 go get github.com/pocketbase/pocketbase@v0.X.Y && go mod tidy   # test against another PocketBase version
 
+# From 0.3, when client/ and examples/minimal exist:
 cd client && npm ci && npm test && npm run typecheck
 cd examples/minimal && go run . serve --dir ./pb_data           # manual check on http://localhost:8090
 npx playwright test --trace off                                  # E2E (Chromium virtual authenticator)

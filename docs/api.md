@@ -1,6 +1,6 @@
 # API and configuration
 
-Status: draft. Names and signatures are proposals and may change before v0.1.0. Breaking changes are allowed until 1.0 but must be listed in `CHANGELOG.md`.
+Status: sections 1 to 4 describe the Go module as it is built and tested. Sections 5 and 6, the TypeScript client and the example application, are the design for 0.3 and are not built yet. Breaking changes are allowed until 1.0 but must be listed in `CHANGELOG.md`.
 
 ## 1. Go configuration
 
@@ -73,13 +73,13 @@ Startup fails, when the server begins to serve and after migrations ran, for eve
 - `Passwordless: Enforce` and password or one-time-password sign-in is enabled on a configured collection (`Warn` only logs it; OAuth2 is not checked);
 - one of the module's own collections (`Collections`) is missing, which happens when the names were changed after the first start.
 
-The configuration block above shows the full design. All of its fields are accepted and validated. The relying party fields, `AuthCollections`, the ceremony policy, `MaxPendingChallenges`, the credential settings, `RoutePrefix`, `Collections` and `Passwordless` are in effect; `Enrollment`, `StepUp` and `RecoveryCodes` are in effect.
+All fields of the configuration block above are accepted, validated and in effect.
 
 Lifetimes and counts have upper bounds, so that a typo cannot turn a short-lived secret into a long-lived one: `StepUp.TTL` at most 1 hour, `RecoveryCodes.EnrollmentTTL` at most 24 hours, `Enrollment.DefaultTTL` at most 30 days, `RecoveryCodes.Count` at most 32, `Enrollment.DefaultMaxAttempts` at most 20.
 
 It logs a warning, without failing, when a configured auth collection has PocketBase MFA enabled (a passkey login would then require a second method), and when PocketBase rate limiting is off or has no rule that covers `RoutePrefix`.
 
-A helper `passkeys.ConfigFromEnv(prefix string)` may be added for people who prefer environment variables (`PB_PASSKEYS_RP_ID`, `PB_PASSKEYS_RP_ORIGINS`, ...). Not in v0.1.
+A helper `passkeys.ConfigFromEnv(prefix string)` may be added for people who prefer environment variables (`PB_PASSKEYS_RP_ID`, `PB_PASSKEYS_RP_ORIGINS`, ...). It does not exist yet.
 
 ## 2. HTTP routes
 
@@ -306,6 +306,8 @@ pk.OnEnrollmentVerify().BindFunc(func(e *passkeys.EnrollmentVerifyEvent) error {
 
 ## 5. TypeScript client (`client/`)
 
+Planned for 0.3, not built yet. Until then a browser talks to the routes of section 2 directly.
+
 - No runtime dependencies. `pocketbase` JS SDK is a peer dependency; all requests go through `pb.send()`, and logins end with `pb.authStore.save(token, record)`.
 - Uses `PublicKeyCredential.parseCreationOptionsFromJSON` / `toJSON()` when available, with a small base64url fallback.
 - Typed errors: `PasskeyCancelledError` (user dismissed the dialog), `PasskeyNotSupportedError`, `PasskeyServerError`.
@@ -328,5 +330,7 @@ credentialKind(record);                         // same rules as the Go helper; 
 The client stores a `bindingSecret` it receives in `sessionStorage` (keyed by a hash of the token) and sends it automatically on later `enrollmentStatus` and `enroll` calls for the same token.
 
 ## 6. Example application (`examples/minimal`)
+
+Planned for 0.3, not built yet.
 
 A `main.go` with one auth collection and a single static HTML page: sign up by invitation, add a second passkey, log in, generate and use a recovery code. It is the target of the Playwright E2E tests and doubles as living documentation. It must not grow into a product.

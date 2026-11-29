@@ -1,6 +1,6 @@
 # Architecture and module boundary
 
-Status: draft for v0.1. Items marked **[Assumption]** must be checked against the source code of the pinned PocketBase version before they are implemented. They are collected in [open-questions.md](open-questions.md).
+Status: describes the Go module as it is built (the scope of 0.2). The TypeScript client and the example application are planned for 0.3. What was assumed about PocketBase and go-webauthn during the design has been checked in their source code; the answers are in [open-questions.md](open-questions.md).
 
 ## 1. Goals
 
