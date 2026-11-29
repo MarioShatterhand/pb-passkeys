@@ -59,7 +59,8 @@ type Module struct {
 // with an error that also wraps [ErrInvalidConfig].
 //
 // On the first start the module creates its own collections, named in
-// Config.Collections.
+// Config.Collections. A program that uses the module without starting the
+// server creates them with [Module.Migrate].
 func Register(app core.App, cfg Config) (*Module, error) {
 	if app == nil {
 		return nil, fmt.Errorf("%w: app is nil", ErrInvalidConfig)
@@ -80,22 +81,12 @@ func Register(app core.App, cfg Config) (*Module, error) {
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		// PocketBase has applied the application's migrations by now, so the
 		// configured auth collections exist if they ever will.
-		if err := m.checkCollections(e.App); err != nil {
+		if err := m.prepareDatabase(e.App); err != nil {
 			return err
 		}
 
 		names := m.names
 
-		if err := store.Migrate(e.App, names); err != nil {
-			return fmt.Errorf("passkeys: %w", err)
-		}
-		if err := store.Check(e.App, names); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
-		}
-
-		if err := m.syncDeleteRule(e.App); err != nil {
-			return err
-		}
 		if err := m.startHasher(); err != nil {
 			return err
 		}
@@ -120,6 +111,47 @@ func Register(app core.App, cfg Config) (*Module, error) {
 	})
 
 	return m, nil
+}
+
+// Migrate brings the database to the state the module needs: it checks the
+// configured auth collections, creates the module's own collections if this
+// installation does not have them yet, and checks that they are the module's.
+// It does to the database exactly what the start of the server does, and
+// fails for the same reasons, with errors that wrap [ErrInvalidConfig] when
+// the configuration does not fit the database.
+//
+// A program that serves does not need it: the module migrates when the
+// server starts. It is for programs that use the Go API of the module
+// without serving, such as a console command or a batch job, where on a
+// database that no server has started on yet the module's collections do not
+// exist and [Module.IssueEnrollment] fails. PocketBase applies the
+// application's own migrations only when it serves too, so such a program
+// calls app.RunAllMigrations() first when the auth collections come from
+// migrations.
+//
+// It is safe to call any number of times, before or after the server started.
+func (m *Module) Migrate(app core.App) error {
+	if app == nil {
+		return fmt.Errorf("%w: app is nil", ErrInvalidConfig)
+	}
+
+	return m.prepareDatabase(app)
+}
+
+// prepareDatabase runs the steps of a start that only touch the database.
+func (m *Module) prepareDatabase(app core.App) error {
+	if err := m.checkCollections(app); err != nil {
+		return err
+	}
+
+	if err := store.Migrate(app, m.names); err != nil {
+		return fmt.Errorf("passkeys: %w", err)
+	}
+	if err := store.Check(app, m.names); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
+	}
+
+	return m.syncDeleteRule(app)
 }
 
 // newModule builds a Module from a validated configuration with defaults applied.

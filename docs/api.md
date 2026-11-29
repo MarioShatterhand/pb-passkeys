@@ -175,6 +175,8 @@ stepUp, err := pk.ConsumeStepUp(app, userRecord, token) // ErrStepUpRequired for
 // stepUp.CredentialRecordID: the passkey that signed. stepUp.ExpiresAt.
 
 passkeys.CredentialKind(credRecord)        // KindSynced | KindDevice | KindSecurityKey | KindUnknown; display only
+
+pk.Migrate(app)                            // only for programs that use this API without serving, see below
 ```
 
 The enrollment functions take the application as their first argument, the way PocketBase's own helpers do. Inside a transaction pass the transaction (`txApp`), so that the token is issued together with the other changes, for example with the creation of the invited user:
@@ -211,6 +213,31 @@ err := app.RunInTransaction(func(txApp core.App) error {
 	return err
 })
 ```
+
+### Using the Go API without serving
+
+The module creates its collections when the server starts. A program that uses the Go API without serving (a console command, a batch job) and runs on a database that no server has started on yet has no such collections, and `IssueEnrollment` fails. Such a program calls `Migrate` first:
+
+```go
+app.RootCmd.AddCommand(&cobra.Command{
+	Use: "invite [email]",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		// PocketBase applies the application's own migrations only when it
+		// serves as well; needed when the auth collections come from migrations.
+		if err := app.RunAllMigrations(); err != nil {
+			return err
+		}
+		if err := pk.Migrate(app); err != nil {
+			return err
+		}
+
+		// ... pk.IssueEnrollment(app, ...)
+		return nil
+	},
+})
+```
+
+`Migrate` does to the database what the start of the server does and fails for the same reasons (section 1, "Startup fails"). It is safe to call any number of times, before or after a start. A program that serves does not need it.
 
 ### Step-up in routes of the application
 

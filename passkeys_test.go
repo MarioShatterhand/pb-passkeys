@@ -515,3 +515,119 @@ func TestPasswordlessMode(t *testing.T) {
 		})
 	}
 }
+
+// A program that does not serve gets the module's collections from Migrate.
+func TestMigrateWithoutServing(t *testing.T) {
+	app := newTestApp(t)
+
+	cfg := testConfig("members")
+	cfg.StepUp.ForCredentialDelete = StepUpDeleteAnyCredential
+
+	module, err := Register(app, cfg)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	members, err := app.FindCollectionByNameOrId("members")
+	if err != nil {
+		t.Fatalf("find members: %v", err)
+	}
+
+	alice := core.NewRecord(members)
+	alice.SetEmail("alice@example.com")
+	alice.SetRandomPassword()
+
+	if err := app.Save(alice); err != nil {
+		t.Fatalf("create alice: %v", err)
+	}
+
+	request := EnrollmentRequest{Record: alice, Purpose: "invite"}
+
+	if _, err := module.IssueEnrollment(app, request); err == nil {
+		t.Fatal("IssueEnrollment worked before the module's collections existed")
+	}
+
+	// Twice: the second call must find everything in place.
+	for range 2 {
+		if err := module.Migrate(app); err != nil {
+			t.Fatalf("Migrate: %v", err)
+		}
+	}
+
+	for _, name := range []string{
+		DefaultCredentialsCollection, DefaultChallengesCollection, DefaultStepUpsCollection,
+		DefaultRecoveryCodesCollection, DefaultEnrollmentsCollection,
+	} {
+		collection, err := app.FindCollectionByNameOrId(name)
+		if err != nil {
+			t.Fatalf("collection %q was not created: %v", name, err)
+		}
+
+		// As after a start: with the step-up for deleting on, no collection
+		// of the module can be deleted from through the API.
+		if collection.DeleteRule != nil {
+			t.Errorf("collection %q has delete rule %q, want nil", name, *collection.DeleteRule)
+		}
+	}
+
+	issued, err := module.IssueEnrollment(app, request)
+	if err != nil || issued.Token == "" {
+		t.Fatalf("IssueEnrollment after Migrate: %v", err)
+	}
+
+	listed, err := module.ListEnrollments(app, alice)
+	if err != nil || len(listed) != 1 {
+		t.Errorf("ListEnrollments = %d, %v; want 1", len(listed), err)
+	}
+
+	// A later start finds a database it accepts, and keeps the token.
+	if err := serve(app); err != nil {
+		t.Fatalf("startup after Migrate: %v", err)
+	}
+	if err := module.Migrate(app); err != nil {
+		t.Errorf("Migrate after the start: %v", err)
+	}
+
+	listed, err = module.ListEnrollments(app, alice)
+	if err != nil || len(listed) != 1 {
+		t.Errorf("ListEnrollments after the start = %d, %v; want 1", len(listed), err)
+	}
+}
+
+// Migrate fails for the reasons a start fails for.
+func TestMigrateRejected(t *testing.T) {
+	t.Run("nil app", func(t *testing.T) {
+		module := mustModule(t, newTestApp(t), testConfig("members"))
+
+		if err := module.Migrate(nil); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("Migrate(nil) = %v, want ErrInvalidConfig", err)
+		}
+	})
+
+	t.Run("auth collection missing", func(t *testing.T) {
+		app := newTestApp(t)
+		module := mustModule(t, app, testConfig("nosuchcollection"))
+
+		if err := module.Migrate(app); !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("Migrate = %v, want ErrInvalidConfig", err)
+		}
+		if _, err := app.FindCollectionByNameOrId(DefaultCredentialsCollection); err == nil {
+			t.Errorf("collections were created although the configuration does not fit")
+		}
+	})
+
+	t.Run("own collections renamed in the configuration", func(t *testing.T) {
+		app := newTestApp(t)
+
+		if err := mustModule(t, app, testConfig("members")).Migrate(app); err != nil {
+			t.Fatalf("Migrate: %v", err)
+		}
+
+		cfg := testConfig("members")
+		cfg.Collections = CollectionNames{Enrollments: "pk_enrollments"}
+
+		if err := mustModule(t, app, cfg).Migrate(app); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("Migrate with a changed name = %v, want ErrInvalidConfig", err)
+		}
+	})
+}
