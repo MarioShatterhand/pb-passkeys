@@ -11,7 +11,7 @@
 
 PocketBase is pre-1.0 and changes its Go API between minor releases. Policy:
 
-- Each pb-passkeys minor release supports a stated **range of PocketBase minor versions**. The first release (0.1) supports only the PocketBase minor that is current at that time. From then on, when a new PocketBase minor appears, the previous one stays supported, so the range is at least the **current and previous** minor.
+- Each pb-passkeys minor release supports a stated **range of PocketBase minor versions**. The first release (0.2) supports only the PocketBase minor that is current at that time. From then on, when a new PocketBase minor appears, the previous one stays supported, so the range is at least the **current and previous** minor.
 - `go.mod` requires the lowest supported PocketBase version. Users may upgrade PocketBase within the supported range without upgrading this module.
 - CI runs the full Go test suite against the lowest supported patch and the latest patch of every supported minor (matrix in `.github/workflows/ci.yml`).
 - A scheduled CI job (weekly) tests against the newest PocketBase release and opens an issue when it fails, so breakage is found before users report it.
@@ -19,7 +19,7 @@ PocketBase is pre-1.0 and changes its Go API between minor releases. Policy:
 
 | pb-passkeys | PocketBase | Go | go-webauthn |
 |---|---|---|---|
-| 0.2.x (not released yet) | 0.40.x (from v0.40.6) | 1.27+ | 0.18.x |
+| 0.2.x | 0.40.x (from v0.40.6) | 1.27+ | 0.18.x |
 
 `go.mod` pins PocketBase **v0.40.6** (the latest release as of 2026-11-22, requires Go 1.27) and go-webauthn **v0.18.2**. PocketBase 0.39 is not supported: nothing was released for it, so supporting it would only double the work of verifying every assumption in [open-questions.md](open-questions.md) against two versions of a pre-1.0 API.
 
@@ -35,7 +35,7 @@ PocketBase is pre-1.0 and changes its Go API between minor releases. Policy:
 | **1.0** | External security review, stable API |
 | Later | JSVM (`pb_hooks`) bindings, attestation via FIDO MDS, PRF extension helpers |
 
-The scope of 0.1 is complete in `main` but is not tagged. Without invitations and account recovery the module only serves applications that already have another way to sign in, so the first tagged release will be **0.2**.
+The scope of 0.1 was built but never tagged. Without invitations and account recovery the module only serves applications that already have another way to sign in, so the first tagged release is **0.2**.
 
 ## 4. Release process
 

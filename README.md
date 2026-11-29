@@ -2,7 +2,7 @@
 
 > Passkey (WebAuthn) authentication for [PocketBase](https://pocketbase.io), as a Go module you add to your own PocketBase build.
 >
-> **Status: early development, not released; the first release will be 0.2.** Registering a passkey as a signed-in user and logging in with it work and are tested; enrollment tokens (invitations and resets) work through the Go API; adding another passkey asks for a fresh passkey confirmation (step-up), and deleting one can be set to ask for it too; recovery codes work; the TypeScript client is not built yet. The documents in `docs/` describe the full design. Feedback via issues is welcome.
+> **Status: 0.2, the first release.** The Go module is complete for the scope of this version: registration and login with passkeys, enrollment tokens (invitations and resets), step-up and recovery codes, all covered by tests. The TypeScript client is planned for 0.3; until then a browser talks to the routes directly. Before 1.0 the API may change between minor versions; such changes are listed under **Breaking** in the [changelog](CHANGELOG.md). Feedback via issues is welcome.
 
 pb-passkeys is an independent, community project. It is **not affiliated with or endorsed by PocketBase** or its author.
 
@@ -72,6 +72,18 @@ await pk.login();            // discoverable credential, no email needed
 console.log(pb.authStore.record);
 ```
 
+## Install
+
+```sh
+go get github.com/MarioShatterhand/pb-passkeys@v0.2.0
+```
+
+| pb-passkeys | PocketBase | Go | go-webauthn |
+|---|---|---|---|
+| 0.2.x | 0.40.x (from v0.40.6) | 1.27+ | 0.18.x |
+
+The policy behind the table is in [docs/versioning.md](docs/versioning.md).
+
 ## Testing your application
 
 Import `github.com/MarioShatterhand/pb-passkeys/passkeystest` in your Go tests. It plays the browser and the authenticator: it answers the options of `register/options`, `login/options` and `step-up/options` with responses the module verifies for real. See [docs/api.md](docs/api.md#testing-an-application-that-uses-the-module) and the runnable example of the package.
@@ -94,6 +106,7 @@ Import `github.com/MarioShatterhand/pb-passkeys/passkeystest` in your Go tests. 
 ## Contributing and security
 
 - [CONTRIBUTING.md](CONTRIBUTING.md)
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - Report vulnerabilities privately, see [SECURITY.md](SECURITY.md). Please do not open public issues for security problems.
 
 ## License

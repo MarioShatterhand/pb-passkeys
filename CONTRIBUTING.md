@@ -34,4 +34,4 @@ Include the pb-passkeys version, PocketBase version, Go version, browser and aut
 
 ## Code of conduct
 
-Be respectful and constructive. Maintainers may remove comments or contributions that are abusive. [Placeholder: adopt the Contributor Covenant 2.1 as `CODE_OF_CONDUCT.md` before announcing the project.]
+This project follows the [Contributor Covenant 3.0](CODE_OF_CONDUCT.md). It applies to issues, pull requests, discussions and every other place where the project is worked on. To report a problem, write to <mariusz@pierzchala.net.pl>.
