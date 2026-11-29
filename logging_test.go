@@ -18,7 +18,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 // logCapture is a slog handler that keeps everything logged, at every level,
@@ -179,7 +179,7 @@ func TestLogsContainNoSecrets(t *testing.T) {
 	alice, aliceToken := s.newRecord("members", "alice@example.com")
 	add("alice's auth token", aliceToken)
 
-	auth := testauthn.New()
+	auth := passkeystest.New()
 
 	// --- registration: success
 	opts := s.registerOptions(aliceToken)
@@ -205,7 +205,7 @@ func TestLogsContainNoSecrets(t *testing.T) {
 	opts = s.registerOptions(aliceToken)
 	add("second registration challenge", opts.Challenge)
 
-	wrongOrigin := s.attest(testauthn.New(), opts, "https://evil.example")
+	wrongOrigin := s.attest(passkeystest.New(), opts, "https://evil.example")
 	addCredential("wrong-origin registration", wrongOrigin)
 
 	if status, _ := s.registerVerify(aliceToken, wrongOrigin, "x"); status != http.StatusBadRequest {
@@ -216,7 +216,7 @@ func TestLogsContainNoSecrets(t *testing.T) {
 	opts = s.registerOptions(aliceToken)
 	add("third registration challenge", opts.Challenge)
 
-	noUV := testauthn.New()
+	noUV := passkeystest.New()
 	noUV.UserVerified = false
 
 	noUVAttestation := s.attest(noUV, opts, testOrigin)
@@ -359,7 +359,7 @@ func TestLogsContainNoRecoverySecrets(t *testing.T) {
 
 	alice, aliceToken := s.newRecord("members", "alice@example.com")
 	_, bobToken := s.newRecord("members", "bob@example.com")
-	s.register(testauthn.New(), bobToken, "Phone") // a first passkey needs no step-up
+	s.register(passkeystest.New(), bobToken, "Phone") // a first passkey needs no step-up
 
 	// --- enrollment token and binding secret: an invitation with a check of
 	// the application's own.
@@ -423,9 +423,9 @@ func TestLogsContainNoRecoverySecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	phone := testauthn.New()
+	phone := passkeystest.New()
 
-	if status, body := s.boundVerify(invite.Token, wrongBinding, s.attest(testauthn.New(), opts, testOrigin)); status != http.StatusBadRequest {
+	if status, body := s.boundVerify(invite.Token, wrongBinding, s.attest(passkeystest.New(), opts, testOrigin)); status != http.StatusBadRequest {
 		t.Fatalf("register/verify with a wrong binding secret: status %d, body %s", status, body)
 	}
 
@@ -457,7 +457,7 @@ func TestLogsContainNoRecoverySecrets(t *testing.T) {
 	forPasskey := s.stepUp(phone, aliceToken)
 	add("step-up token used for a passkey", forPasskey)
 
-	laptop := testauthn.New()
+	laptop := passkeystest.New()
 
 	status, body = s.optionsWithStepUp(aliceToken, forPasskey)
 	if status != http.StatusOK {
@@ -580,7 +580,7 @@ func TestLogsContainNoRecoverySecrets(t *testing.T) {
 	if err := json.Unmarshal(body, &opts); err != nil {
 		t.Fatal(err)
 	}
-	if status, body := s.boundVerify(redeemed.EnrollmentToken, recoveryBinding, s.attest(testauthn.New(), opts, testOrigin)); status != http.StatusOK {
+	if status, body := s.boundVerify(redeemed.EnrollmentToken, recoveryBinding, s.attest(passkeystest.New(), opts, testOrigin)); status != http.StatusOK {
 		t.Fatalf("register/verify after recovery: status %d, body %s", status, body)
 	}
 
@@ -647,7 +647,7 @@ func TestLogsContainNoRecoverySecrets(t *testing.T) {
 func TestRoutesTakeNoSecretsFromTheURL(t *testing.T) {
 	s := newTestServer(t, nil)
 	_, token := s.newRecord("members", "alice@example.com")
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	s.register(auth, token, "Phone")
 
 	// A valid login response moved from the body into the query string is not accepted.

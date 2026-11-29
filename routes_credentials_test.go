@@ -10,7 +10,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
 
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 func deleteWithAny(c *Config)   { c.StepUp.ForCredentialDelete = StepUpDeleteAnyCredential }
@@ -42,11 +42,11 @@ func (s *testServer) deleteRule() *string {
 
 // twoPasskeys creates a user with two passkeys and returns the user, the auth
 // token, the authenticators and the record IDs of the passkeys, in the same order.
-func (s *testServer) twoPasskeys(email string) (*core.Record, string, [2]*testauthn.Authenticator, []string) {
+func (s *testServer) twoPasskeys(email string) (*core.Record, string, [2]*passkeystest.Authenticator, []string) {
 	s.t.Helper()
 
 	record, token := s.newRecord("members", email)
-	auths := [2]*testauthn.Authenticator{testauthn.New(), testauthn.New()}
+	auths := [2]*passkeystest.Authenticator{passkeystest.New(), passkeystest.New()}
 	s.register(auths[0], token, "Phone")
 	s.register(auths[1], token, "Laptop")
 
@@ -64,7 +64,7 @@ func TestDeleteCredentialNeedsStepUp(t *testing.T) {
 	s := newTestServer(t, deleteWithAny)
 	alice, token, auths, ids := s.twoPasskeys("alice@example.com")
 	_, bobToken := s.newRecord("members", "bob@example.com")
-	bobAuth := testauthn.New()
+	bobAuth := passkeystest.New()
 	s.register(bobAuth, bobToken, "Phone")
 
 	if rule := s.deleteRule(); rule != nil {
@@ -203,7 +203,7 @@ func TestDeleteLastCredentialWithStepUp(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		s := newTestServer(t, deleteWithAny)
 		alice, token := s.newRecord("members", "alice@example.com")
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		s.register(auth, token, "Phone")
 		id := s.credentialIDs(alice)[0]
 
@@ -222,7 +222,7 @@ func TestDeleteLastCredentialWithStepUp(t *testing.T) {
 			c.AllowDeleteLastCredential = true
 		})
 		alice, token := s.newRecord("members", "alice@example.com")
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		s.register(auth, token, "Phone")
 
 		if status, body := s.deleteCredential(token, s.credentialIDs(alice)[0], s.stepUp(auth, token)); status != http.StatusNoContent {
@@ -238,11 +238,11 @@ func TestDeleteLastCredentialWithStepUp(t *testing.T) {
 func TestDeleteCredentialConcurrentUse(t *testing.T) {
 	s := newTestServer(t, deleteWithAny)
 	alice, token := s.newRecord("members", "alice@example.com")
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	s.register(auth, token, "Phone")
 
 	for range 4 {
-		s.register(testauthn.New(), token, "Spare")
+		s.register(passkeystest.New(), token, "Spare")
 	}
 
 	ids := s.credentialIDs(alice)

@@ -1,4 +1,4 @@
-// Package testauthn is a software WebAuthn authenticator for tests.
+// Package passkeystest is a software WebAuthn authenticator for tests.
 //
 // It plays the role of the browser and the authenticator together: given the
 // challenge, relying party ID and origin of a ceremony it returns the JSON a
@@ -14,7 +14,7 @@
 //
 // This package must only be used from tests. Private keys are kept in memory
 // and never leave the process.
-package testauthn
+package passkeystest
 
 import (
 	"bytes"
@@ -45,10 +45,10 @@ const (
 // Errors returned by [Authenticator.Get].
 var (
 	// ErrNoCredential means the authenticator holds no credential that matches the request.
-	ErrNoCredential = errors.New("testauthn: no matching credential")
+	ErrNoCredential = errors.New("passkeystest: no matching credential")
 
 	// ErrAmbiguousCredential means several credentials match and the request does not say which to use.
-	ErrAmbiguousCredential = errors.New("testauthn: several credentials match, set GetOptions.CredentialID")
+	ErrAmbiguousCredential = errors.New("passkeystest: several credentials match, set GetOptions.CredentialID")
 )
 
 // Authenticator is an in-memory authenticator. The zero value is not usable; call [New].
@@ -158,7 +158,7 @@ type Response struct {
 func (a *Authenticator) Create(opts CreateOptions) (*Response, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, fmt.Errorf("testauthn: generate key: %w", err)
+		return nil, fmt.Errorf("passkeystest: generate key: %w", err)
 	}
 
 	id := a.NextCredentialID
@@ -167,13 +167,13 @@ func (a *Authenticator) Create(opts CreateOptions) (*Response, error) {
 	if len(id) == 0 {
 		id = make([]byte, 32)
 		if _, err := rand.Read(id); err != nil {
-			return nil, fmt.Errorf("testauthn: generate credential id: %w", err)
+			return nil, fmt.Errorf("passkeystest: generate credential id: %w", err)
 		}
 	}
 
 	// The credential ID length is a 16-bit field of the authenticator data.
 	if len(id) > math.MaxUint16 {
-		return nil, errors.New("testauthn: credential id is too long")
+		return nil, errors.New("passkeystest: credential id is too long")
 	}
 
 	cred := &credential{
@@ -205,7 +205,7 @@ func (a *Authenticator) Create(opts CreateOptions) (*Response, error) {
 		AuthData:     authData,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("testauthn: encode attestation object: %w", err)
+		return nil, fmt.Errorf("passkeystest: encode attestation object: %w", err)
 	}
 
 	clientData, err := clientDataJSON("webauthn.create", opts.Challenge, opts.Origin)
@@ -226,7 +226,7 @@ func (a *Authenticator) Create(opts CreateOptions) (*Response, error) {
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("testauthn: encode response: %w", err)
+		return nil, fmt.Errorf("passkeystest: encode response: %w", err)
 	}
 
 	a.credentials = append(a.credentials, cred)
@@ -255,7 +255,7 @@ func (a *Authenticator) Get(opts GetOptions) (*Response, error) {
 
 	signature, err := ecdsa.SignASN1(rand.Reader, cred.key, signed[:])
 	if err != nil {
-		return nil, fmt.Errorf("testauthn: sign assertion: %w", err)
+		return nil, fmt.Errorf("passkeystest: sign assertion: %w", err)
 	}
 
 	body, err := json.Marshal(publicKeyCredential{
@@ -272,7 +272,7 @@ func (a *Authenticator) Get(opts GetOptions) (*Response, error) {
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("testauthn: encode response: %w", err)
+		return nil, fmt.Errorf("passkeystest: encode response: %w", err)
 	}
 
 	return &Response{CredentialID: append([]byte(nil), cred.id...), JSON: body}, nil
@@ -400,7 +400,7 @@ func clientDataJSON(ceremony, challenge, origin string) ([]byte, error) {
 		Origin:    origin,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("testauthn: encode client data: %w", err)
+		return nil, fmt.Errorf("passkeystest: encode client data: %w", err)
 	}
 
 	return data, nil
@@ -411,10 +411,10 @@ func encodePublicKey(key *ecdsa.PrivateKey) ([]byte, error) {
 	// Uncompressed SEC 1 point: 0x04 || X (32 bytes) || Y (32 bytes).
 	point, err := key.PublicKey.Bytes()
 	if err != nil {
-		return nil, fmt.Errorf("testauthn: encode public key: %w", err)
+		return nil, fmt.Errorf("passkeystest: encode public key: %w", err)
 	}
 	if len(point) != 65 || point[0] != 4 {
-		return nil, errors.New("testauthn: unexpected public key encoding")
+		return nil, errors.New("passkeystest: unexpected public key encoding")
 	}
 
 	encoded, err := webauthncbor.Marshal(webauthncose.EC2PublicKeyData{
@@ -427,7 +427,7 @@ func encodePublicKey(key *ecdsa.PrivateKey) ([]byte, error) {
 		YCoord: point[33:65],
 	})
 	if err != nil {
-		return nil, fmt.Errorf("testauthn: encode public key: %w", err)
+		return nil, fmt.Errorf("passkeystest: encode public key: %w", err)
 	}
 
 	return encoded, nil

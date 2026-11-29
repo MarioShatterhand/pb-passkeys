@@ -31,7 +31,7 @@ Read before changing anything substantial:
 internal/ceremony go-webauthn wrapper
 internal/store    collections, migrations, queries, cleanup jobs
 internal/recovery recovery codes, enrollment tokens, step-up
-internal/testauthn software authenticator for tests (ES256, "none" attestation)
+passkeystest/     public software authenticator for tests, also for applications that use the module (ES256, "none" attestation)
 client/           TypeScript client (npm package), Vitest tests
 examples/minimal  example app, target of Playwright E2E
 docs/             design documents
@@ -54,7 +54,7 @@ npx playwright test --trace off                                  # E2E (Chromium
 ## Testing approach
 
 - Go integration tests start a real PocketBase app in-process (`tests.NewTestApp`) with a temporary data directory and exercise the HTTP routes.
-- `internal/testauthn` generates real WebAuthn responses, so tests cover actual signature verification, not mocks.
+- `passkeystest` generates real WebAuthn responses, so tests cover actual signature verification, not mocks.
 - E2E uses Chromium's CDP `WebAuthn.addVirtualAuthenticator`, with both resident-key/UV and non-UV authenticators.
 - Each failing test re-run: only the failing tests while fixing; the full suite before pushing.
 

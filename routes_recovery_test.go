@@ -14,7 +14,7 @@ import (
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/recovery"
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 func withRecovery(c *Config) { c.RecoveryCodes.Enabled = true }
@@ -44,7 +44,7 @@ func (s *testServer) generateCodes(token, stepUpToken string) (int, []byte) {
 }
 
 // newCodes runs a step-up, generates a set of recovery codes and returns them.
-func (s *testServer) newCodes(auth *testauthn.Authenticator, token string) []string {
+func (s *testServer) newCodes(auth *passkeystest.Authenticator, token string) []string {
 	s.t.Helper()
 
 	status, body := s.generateCodes(token, s.stepUp(auth, token))
@@ -111,11 +111,11 @@ func (s *testServer) verifications() uint64 {
 }
 
 // recoveryUser creates a user with one passkey and a set of recovery codes.
-func (s *testServer) recoveryUser(email string) (*core.Record, string, *testauthn.Authenticator, []string) {
+func (s *testServer) recoveryUser(email string) (*core.Record, string, *passkeystest.Authenticator, []string) {
 	s.t.Helper()
 
 	record, token := s.newRecord("members", email)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	s.register(auth, token, "Phone")
 
 	return record, token, auth, s.newCodes(auth, token)
@@ -135,7 +135,7 @@ func otherVerifier(code string) string {
 func TestRecoveryCodesGenerate(t *testing.T) {
 	s := newTestServer(t, withRecovery)
 	alice, token := s.newRecord("members", "alice@example.com")
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	s.register(auth, token, "Phone")
 
 	if total, remaining := s.codesStatus(token); total != 0 || remaining != 0 {
@@ -329,7 +329,7 @@ func TestRecoveryRedeem(t *testing.T) {
 	}
 
 	// It registers a new passkey, and the old one stays.
-	laptop := testauthn.New()
+	laptop := passkeystest.New()
 
 	status, body = s.enroll(laptop, enrollmentToken)
 	if status != http.StatusOK {
@@ -596,7 +596,7 @@ func TestRecoveryRoutesAccessControl(t *testing.T) {
 
 	// The step-up of another user does not generate codes.
 	_, bobToken := s.newRecord("members", "bob@example.com")
-	bobAuth := testauthn.New()
+	bobAuth := passkeystest.New()
 	s.register(bobAuth, bobToken, "Phone")
 
 	status, body = s.generateCodes(token, s.stepUp(bobAuth, bobToken))

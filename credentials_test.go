@@ -13,7 +13,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 const credentialsAPI = "/api/collections/passkey_credentials/records/"
@@ -91,7 +91,7 @@ func TestRenameCredential(t *testing.T) {
 	s := newTestServer(t, nil)
 	alice, aliceToken := s.newRecord("members", "alice@example.com")
 	_, bobToken := s.newRecord("members", "bob@example.com")
-	s.register(testauthn.New(), aliceToken, "Phone")
+	s.register(passkeystest.New(), aliceToken, "Phone")
 	id := s.credentialIDs(alice)[0]
 
 	t.Run("owner renames", func(t *testing.T) {
@@ -134,7 +134,7 @@ func TestCredentialFieldsCannotBeChangedThroughAPI(t *testing.T) {
 	s := newTestServer(t, nil)
 	alice, aliceToken := s.newRecord("members", "alice@example.com")
 	bob, _ := s.newRecord("members", "bob@example.com")
-	s.register(testauthn.New(), aliceToken, "Phone")
+	s.register(passkeystest.New(), aliceToken, "Phone")
 	id := s.credentialIDs(alice)[0]
 
 	before := s.snapshot(id)
@@ -174,8 +174,8 @@ func TestDeleteCredential(t *testing.T) {
 	t.Run("last passkey refused, one of two allowed", func(t *testing.T) {
 		s := newTestServer(t, nil)
 		alice, token := s.newRecord("members", "alice@example.com")
-		s.register(testauthn.New(), token, "Phone")
-		s.register(testauthn.New(), token, "Laptop")
+		s.register(passkeystest.New(), token, "Phone")
+		s.register(passkeystest.New(), token, "Laptop")
 		ids := s.credentialIDs(alice)
 
 		if status, body := s.send(http.MethodDelete, credentialsAPI+ids[0], token, ""); status != http.StatusNoContent {
@@ -195,7 +195,7 @@ func TestDeleteCredential(t *testing.T) {
 	t.Run("last passkey allowed when configured", func(t *testing.T) {
 		s := newTestServer(t, func(c *Config) { c.AllowDeleteLastCredential = true })
 		alice, token := s.newRecord("members", "alice@example.com")
-		s.register(testauthn.New(), token, "Phone")
+		s.register(passkeystest.New(), token, "Phone")
 
 		if status, body := s.send(http.MethodDelete, credentialsAPI+s.credentialIDs(alice)[0], token, ""); status != http.StatusNoContent {
 			t.Errorf("status %d, body %s; want 204", status, body)
@@ -208,7 +208,7 @@ func TestDeleteCredential(t *testing.T) {
 	t.Run("superuser may delete the last passkey", func(t *testing.T) {
 		s := newTestServer(t, nil)
 		alice, token := s.newRecord("members", "alice@example.com")
-		s.register(testauthn.New(), token, "Phone")
+		s.register(passkeystest.New(), token, "Phone")
 
 		if status, body := s.send(http.MethodDelete, credentialsAPI+s.credentialIDs(alice)[0], s.superuserToken(), ""); status != http.StatusNoContent {
 			t.Errorf("status %d, body %s; want 204", status, body)
@@ -219,8 +219,8 @@ func TestDeleteCredential(t *testing.T) {
 		s := newTestServer(t, nil)
 		alice, aliceToken := s.newRecord("members", "alice@example.com")
 		_, bobToken := s.newRecord("members", "bob@example.com")
-		s.register(testauthn.New(), aliceToken, "Phone")
-		s.register(testauthn.New(), bobToken, "Phone")
+		s.register(passkeystest.New(), aliceToken, "Phone")
+		s.register(passkeystest.New(), bobToken, "Phone")
 
 		// Two credentials exist in total, but alice has only one.
 		status, body := s.send(http.MethodDelete, credentialsAPI+s.credentialIDs(alice)[0], aliceToken, "")
@@ -236,8 +236,8 @@ func TestDeleteLastTwoCredentialsConcurrently(t *testing.T) {
 	for round := range 5 {
 		s := newTestServer(t, nil)
 		alice, token := s.newRecord("members", "alice@example.com")
-		s.register(testauthn.New(), token, "Phone")
-		s.register(testauthn.New(), token, "Laptop")
+		s.register(passkeystest.New(), token, "Phone")
+		s.register(passkeystest.New(), token, "Laptop")
 		ids := s.credentialIDs(alice)
 
 		var (
@@ -289,8 +289,8 @@ func TestCredentialDeletedHook(t *testing.T) {
 	t.Run("runs with the owner and the deleted credential", func(t *testing.T) {
 		s := newTestServer(t, nil)
 		alice, token := s.newRecord("members", "alice@example.com")
-		s.register(testauthn.New(), token, "Phone")
-		s.register(testauthn.New(), token, "Laptop")
+		s.register(passkeystest.New(), token, "Phone")
+		s.register(passkeystest.New(), token, "Laptop")
 		id := s.credentialIDs(alice)[0]
 
 		var got *CredentialDeletedEvent
@@ -311,8 +311,8 @@ func TestCredentialDeletedHook(t *testing.T) {
 	t.Run("an error keeps the credential", func(t *testing.T) {
 		s := newTestServer(t, nil)
 		alice, token := s.newRecord("members", "alice@example.com")
-		s.register(testauthn.New(), token, "Phone")
-		s.register(testauthn.New(), token, "Laptop")
+		s.register(passkeystest.New(), token, "Phone")
+		s.register(passkeystest.New(), token, "Laptop")
 		id := s.credentialIDs(alice)[0]
 
 		s.module.OnCredentialDeleted().BindFunc(func(*CredentialDeletedEvent) error {
@@ -336,9 +336,9 @@ func TestCredentialsAreDeletedWithTheirOwner(t *testing.T) {
 	s := newTestServer(t, nil)
 	alice, aliceToken := s.newRecord("members", "alice@example.com")
 	bob, bobToken := s.newRecord("members", "bob@example.com")
-	s.register(testauthn.New(), aliceToken, "Phone")
-	s.register(testauthn.New(), aliceToken, "Laptop")
-	s.register(testauthn.New(), bobToken, "Phone")
+	s.register(passkeystest.New(), aliceToken, "Phone")
+	s.register(passkeystest.New(), aliceToken, "Laptop")
+	s.register(passkeystest.New(), bobToken, "Phone")
 
 	var hookRuns int
 
@@ -414,7 +414,7 @@ func TestCredentialKind(t *testing.T) {
 
 	// A credential registered through the routes is classified from what was stored.
 	alice, token := s.newRecord("members", "alice@example.com")
-	s.register(testauthn.New(), token, "Phone")
+	s.register(passkeystest.New(), token, "Phone")
 
 	records, err := s.module.ListCredentials(alice)
 	if err != nil || len(records) != 1 {

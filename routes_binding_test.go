@@ -12,7 +12,7 @@ import (
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/recovery"
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 // boundStatus calls enrollment/status with an optional binding secret and
@@ -175,7 +175,7 @@ func TestEnrollmentBindingThroughStatus(t *testing.T) {
 		t.Fatalf("options: %v", err)
 	}
 
-	credential := s.attest(testauthn.New(), opts, testOrigin)
+	credential := s.attest(passkeystest.New(), opts, testOrigin)
 
 	// The challenge alone is not enough: verify wants the secret as well.
 	status, body = s.boundVerify(issued.Token, "", credential)
@@ -219,7 +219,7 @@ func TestEnrollmentBindingThroughOptions(t *testing.T) {
 		t.Errorf("status without the secret = %v", answer)
 	}
 
-	status, body = s.boundVerify(issued.Token, first.BindingSecret, s.attest(testauthn.New(), first.creationOptions, testOrigin))
+	status, body = s.boundVerify(issued.Token, first.BindingSecret, s.attest(passkeystest.New(), first.creationOptions, testOrigin))
 	if status != http.StatusOK {
 		t.Fatalf("verify: status %d, body %s", status, body)
 	}
@@ -416,7 +416,7 @@ func TestEnrollmentWithoutBinding(t *testing.T) {
 		t.Errorf("a token without the option was bound")
 	}
 
-	if status, body := s.enroll(testauthn.New(), issued.Token); status != http.StatusOK {
+	if status, body := s.enroll(passkeystest.New(), issued.Token); status != http.StatusOK {
 		t.Errorf("enroll: status %d, body %s", status, body)
 	}
 }
@@ -460,7 +460,7 @@ func TestBindingSecretsAreNotLogged(t *testing.T) {
 		t.Fatalf("options: %v", err)
 	}
 
-	credential := s.attest(testauthn.New(), opts, testOrigin)
+	credential := s.attest(passkeystest.New(), opts, testOrigin)
 
 	status, body = s.boundVerify(issued.Token, wrong, credential)
 	wantGenericFailure(t, status, body)

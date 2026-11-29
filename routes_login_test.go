@@ -14,7 +14,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 // loginFailedBody is the single response every failed login shares.
@@ -63,10 +63,10 @@ func (s *testServer) loginOptions(collection string) requestOptions {
 }
 
 // assert lets the authenticator answer login options.
-func (s *testServer) assert(auth *testauthn.Authenticator, opts requestOptions, origin string) []byte {
+func (s *testServer) assert(auth *passkeystest.Authenticator, opts requestOptions, origin string) []byte {
 	s.t.Helper()
 
-	resp, err := auth.Get(testauthn.GetOptions{RPID: opts.RPID, Origin: origin, Challenge: opts.Challenge})
+	resp, err := auth.Get(passkeystest.GetOptions{RPID: opts.RPID, Origin: origin, Challenge: opts.Challenge})
 	if err != nil {
 		s.t.Fatalf("authenticator: %v", err)
 	}
@@ -81,7 +81,7 @@ func (s *testServer) loginVerify(collection string, credential []byte) (int, []b
 }
 
 // login runs a whole login ceremony for the members collection.
-func (s *testServer) login(auth *testauthn.Authenticator) (int, []byte) {
+func (s *testServer) login(auth *passkeystest.Authenticator) (int, []byte) {
 	s.t.Helper()
 
 	return s.loginVerify("members", s.assert(auth, s.loginOptions("members"), testOrigin))
@@ -134,7 +134,7 @@ func (s *testServer) storedCredential(owner *core.Record) *core.Record {
 func TestLoginCeremony(t *testing.T) {
 	s := newTestServer(t, nil)
 	alice, registerToken := s.newRecord("members", "alice@example.com")
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	s.register(auth, registerToken, "Phone")
 
 	var authMethod string
@@ -205,7 +205,7 @@ func TestLoginUpdatesBackupState(t *testing.T) {
 	s := newTestServer(t, nil)
 	alice, token := s.newRecord("members", "alice@example.com")
 
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	auth.BackupEligible, auth.ZeroSignCount = true, true
 	s.register(auth, token, "Synced")
 
@@ -222,7 +222,7 @@ func TestLoginUpdatesBackupState(t *testing.T) {
 func TestLoginRejected(t *testing.T) {
 	type scenario struct {
 		s    *testServer
-		auth *testauthn.Authenticator // holds alice's registered passkey
+		auth *passkeystest.Authenticator // holds alice's registered passkey
 		bob  *core.Record
 	}
 
@@ -342,7 +342,7 @@ func TestLoginRejected(t *testing.T) {
 			_, token := s.newRecord("members", "alice@example.com")
 			bob, _ := s.newRecord("members", "bob@example.com")
 
-			auth := testauthn.New()
+			auth := passkeystest.New()
 			s.register(auth, token, "Phone")
 
 			status, body := tt.run(scenario{s: s, auth: auth, bob: bob})
@@ -361,12 +361,12 @@ func TestLoginDoesNotRevealWhetherCredentialExists(t *testing.T) {
 	s := newTestServer(t, nil)
 	alice, token := s.newRecord("members", "alice@example.com")
 
-	known := testauthn.New()
+	known := passkeystest.New()
 	s.register(known, token, "Phone")
 
 	// A passkey for the same RP and user handle that was never registered here.
-	unknown := testauthn.New()
-	if _, err := unknown.Create(testauthn.CreateOptions{RPID: testRPID, Origin: testOrigin, Challenge: "AAAA", UserHandle: []byte(alice.Id)}); err != nil {
+	unknown := passkeystest.New()
+	if _, err := unknown.Create(passkeystest.CreateOptions{RPID: testRPID, Origin: testOrigin, Challenge: "AAAA", UserHandle: []byte(alice.Id)}); err != nil {
 		t.Fatalf("authenticator: %v", err)
 	}
 
@@ -389,7 +389,7 @@ func TestLoginThroughAnotherCollectionRejected(t *testing.T) {
 	s := newTestServer(t, func(c *Config) { c.AuthCollections = []string{"members", "partners"} })
 	_, token := s.newRecord("members", "alice@example.com")
 
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	s.register(auth, token, "Phone")
 
 	t.Run("ceremony started and finished on the other collection", func(t *testing.T) {
@@ -460,7 +460,7 @@ func TestLoginSignCountPolicy(t *testing.T) {
 			s := newTestServer(t, func(c *Config) { c.SignCountPolicy = tt.policy })
 			alice, token := s.newRecord("members", "alice@example.com")
 
-			auth := testauthn.New()
+			auth := passkeystest.New()
 			s.register(auth, token, "Key")
 
 			// The server has seen counter 10; a clone answers with 4.
@@ -501,10 +501,10 @@ func TestLoginSignCountPolicy(t *testing.T) {
 }
 
 func TestBeforeLoginHook(t *testing.T) {
-	setup := func(t *testing.T) (*testServer, *core.Record, *testauthn.Authenticator) {
+	setup := func(t *testing.T) (*testServer, *core.Record, *passkeystest.Authenticator) {
 		s := newTestServer(t, nil)
 		alice, token := s.newRecord("members", "alice@example.com")
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		s.register(auth, token, "Phone")
 
 		return s, alice, auth
@@ -572,7 +572,7 @@ func TestBeforeLoginHook(t *testing.T) {
 func TestLoginFailedHook(t *testing.T) {
 	s := newTestServer(t, nil)
 	_, token := s.newRecord("members", "alice@example.com")
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	s.register(auth, token, "Phone")
 
 	var events []*LoginFailedEvent
@@ -610,7 +610,7 @@ func TestLoginKeepsPocketBaseAuthBehaviour(t *testing.T) {
 	t.Run("auth rule of the collection", func(t *testing.T) {
 		s := newTestServer(t, nil)
 		_, token := s.newRecord("members", "alice@example.com")
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		s.register(auth, token, "Phone")
 
 		members, err := s.app.FindCollectionByNameOrId("members")
@@ -631,7 +631,7 @@ func TestLoginKeepsPocketBaseAuthBehaviour(t *testing.T) {
 	t.Run("MFA asks for a second method", func(t *testing.T) {
 		s := newTestServer(t, nil)
 		_, token := s.newRecord("members", "alice@example.com")
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		s.register(auth, token, "Phone")
 
 		members, err := s.app.FindCollectionByNameOrId("members")

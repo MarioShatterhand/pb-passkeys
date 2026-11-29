@@ -1,4 +1,4 @@
-package testauthn_test
+package passkeystest_test
 
 import (
 	"encoding/base64"
@@ -9,7 +9,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 const (
@@ -52,7 +52,7 @@ func uvRequired() webauthn.RegistrationOption {
 
 // register runs a full registration ceremony against go-webauthn and returns
 // its result. The ceremony origin can be overridden to test rejection.
-func register(t *testing.T, rp *webauthn.WebAuthn, auth *testauthn.Authenticator, u *user, ceremonyOrigin string) (*webauthn.Credential, error) {
+func register(t *testing.T, rp *webauthn.WebAuthn, auth *passkeystest.Authenticator, u *user, ceremonyOrigin string) (*webauthn.Credential, error) {
 	t.Helper()
 
 	creation, session, err := rp.BeginRegistration(u, uvRequired())
@@ -60,7 +60,7 @@ func register(t *testing.T, rp *webauthn.WebAuthn, auth *testauthn.Authenticator
 		t.Fatalf("BeginRegistration: %v", err)
 	}
 
-	resp, err := auth.Create(testauthn.CreateOptions{
+	resp, err := auth.Create(passkeystest.CreateOptions{
 		RPID:       rpID,
 		Origin:     ceremonyOrigin,
 		Challenge:  creation.Response.Challenge.String(),
@@ -79,7 +79,7 @@ func register(t *testing.T, rp *webauthn.WebAuthn, auth *testauthn.Authenticator
 }
 
 // mustRegister registers a credential and stores it on the user.
-func mustRegister(t *testing.T, rp *webauthn.WebAuthn, auth *testauthn.Authenticator, u *user) *webauthn.Credential {
+func mustRegister(t *testing.T, rp *webauthn.WebAuthn, auth *passkeystest.Authenticator, u *user) *webauthn.Credential {
 	t.Helper()
 
 	cred, err := register(t, rp, auth, u, origin)
@@ -94,7 +94,7 @@ func mustRegister(t *testing.T, rp *webauthn.WebAuthn, auth *testauthn.Authentic
 
 // login runs a discoverable login ceremony against go-webauthn. mutate, if not
 // nil, can change the response JSON before the server sees it.
-func login(t *testing.T, rp *webauthn.WebAuthn, auth *testauthn.Authenticator, u *user, ceremonyOrigin string, mutate func([]byte) []byte) (*webauthn.Credential, error) {
+func login(t *testing.T, rp *webauthn.WebAuthn, auth *passkeystest.Authenticator, u *user, ceremonyOrigin string, mutate func([]byte) []byte) (*webauthn.Credential, error) {
 	t.Helper()
 
 	assertion, session, err := rp.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
@@ -102,7 +102,7 @@ func login(t *testing.T, rp *webauthn.WebAuthn, auth *testauthn.Authenticator, u
 		t.Fatalf("BeginDiscoverableLogin: %v", err)
 	}
 
-	resp, err := auth.Get(testauthn.GetOptions{
+	resp, err := auth.Get(passkeystest.GetOptions{
 		RPID:      rpID,
 		Origin:    ceremonyOrigin,
 		Challenge: assertion.Response.Challenge.String(),
@@ -136,7 +136,7 @@ func login(t *testing.T, rp *webauthn.WebAuthn, auth *testauthn.Authenticator, u
 
 func TestRegistrationAndLogin(t *testing.T) {
 	rp := newRelyingParty(t)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	u := &user{id: []byte("user-0001")}
 
 	cred := mustRegister(t, rp, auth, u)
@@ -171,7 +171,7 @@ func TestRegistrationAndLogin(t *testing.T) {
 
 func TestSyncedPasskeyFlags(t *testing.T) {
 	rp := newRelyingParty(t)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	auth.BackupEligible = true
 	auth.BackupState = true
 	auth.ZeroSignCount = true
@@ -197,18 +197,18 @@ func TestRegistrationRejected(t *testing.T) {
 	tests := []struct {
 		name   string
 		origin string
-		setup  func(*testauthn.Authenticator)
+		setup  func(*passkeystest.Authenticator)
 	}{
 		{name: "wrong origin", origin: "https://evil.example"},
-		{name: "user verification missing", origin: origin, setup: func(a *testauthn.Authenticator) { a.UserVerified = false }},
-		{name: "user presence missing", origin: origin, setup: func(a *testauthn.Authenticator) { a.UserPresent = false }},
-		{name: "backup state without eligibility", origin: origin, setup: func(a *testauthn.Authenticator) { a.BackupState = true }},
+		{name: "user verification missing", origin: origin, setup: func(a *passkeystest.Authenticator) { a.UserVerified = false }},
+		{name: "user presence missing", origin: origin, setup: func(a *passkeystest.Authenticator) { a.UserPresent = false }},
+		{name: "backup state without eligibility", origin: origin, setup: func(a *passkeystest.Authenticator) { a.BackupState = true }},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rp := newRelyingParty(t)
-			auth := testauthn.New()
+			auth := passkeystest.New()
 			if tt.setup != nil {
 				tt.setup(auth)
 			}
@@ -227,12 +227,12 @@ func TestLoginRejected(t *testing.T) {
 	tests := []struct {
 		name   string
 		origin string
-		setup  func(*testauthn.Authenticator)
+		setup  func(*passkeystest.Authenticator)
 		mutate func([]byte) []byte
 	}{
 		{name: "wrong origin", origin: "https://evil.example"},
-		{name: "user verification missing", origin: origin, setup: func(a *testauthn.Authenticator) { a.UserVerified = false }},
-		{name: "backup eligible flag changed", origin: origin, setup: func(a *testauthn.Authenticator) { a.BackupEligible = true }},
+		{name: "user verification missing", origin: origin, setup: func(a *passkeystest.Authenticator) { a.UserVerified = false }},
+		{name: "backup eligible flag changed", origin: origin, setup: func(a *passkeystest.Authenticator) { a.BackupEligible = true }},
 		{name: "signature tampered", origin: origin, mutate: func(body []byte) []byte {
 			return mutateResponseField(t, body, "signature", func(b []byte) { b[len(b)-1] ^= 0x01 })
 		}},
@@ -248,7 +248,7 @@ func TestLoginRejected(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rp := newRelyingParty(t)
-			auth := testauthn.New()
+			auth := passkeystest.New()
 			u := &user{id: []byte("user-0004")}
 			mustRegister(t, rp, auth, u)
 
@@ -268,7 +268,7 @@ func TestLoginRejected(t *testing.T) {
 
 func TestLoginWithChallengeOfAnotherSession(t *testing.T) {
 	rp := newRelyingParty(t)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	u := &user{id: []byte("user-0005")}
 	mustRegister(t, rp, auth, u)
 
@@ -281,7 +281,7 @@ func TestLoginWithChallengeOfAnotherSession(t *testing.T) {
 		t.Fatalf("BeginDiscoverableLogin: %v", err)
 	}
 
-	resp, err := auth.Get(testauthn.GetOptions{RPID: rpID, Origin: origin, Challenge: other.Response.Challenge.String()})
+	resp, err := auth.Get(passkeystest.GetOptions{RPID: rpID, Origin: origin, Challenge: other.Response.Challenge.String()})
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestLoginWithChallengeOfAnotherSession(t *testing.T) {
 
 func TestSignCountRegressionSetsCloneWarning(t *testing.T) {
 	rp := newRelyingParty(t)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	u := &user{id: []byte("user-0006")}
 	cred := mustRegister(t, rp, auth, u)
 
@@ -323,15 +323,15 @@ func TestSignCountRegressionSetsCloneWarning(t *testing.T) {
 
 func TestGetSelectsCredential(t *testing.T) {
 	rp := newRelyingParty(t)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	alice := &user{id: []byte("user-0007")}
 	bob := &user{id: []byte("user-0008")}
 	aliceCred := mustRegister(t, rp, auth, alice)
 	bobCred := mustRegister(t, rp, auth, bob)
 
-	base := testauthn.GetOptions{RPID: rpID, Origin: origin, Challenge: "AAAA"}
+	base := passkeystest.GetOptions{RPID: rpID, Origin: origin, Challenge: "AAAA"}
 
-	if _, err := auth.Get(base); !errors.Is(err, testauthn.ErrAmbiguousCredential) {
+	if _, err := auth.Get(base); !errors.Is(err, passkeystest.ErrAmbiguousCredential) {
 		t.Errorf("Get with two matching credentials: err = %v, want ErrAmbiguousCredential", err)
 	}
 
@@ -349,7 +349,7 @@ func TestGetSelectsCredential(t *testing.T) {
 
 	otherRP := base
 	otherRP.RPID = "other.example"
-	if _, err := auth.Get(otherRP); !errors.Is(err, testauthn.ErrNoCredential) {
+	if _, err := auth.Get(otherRP); !errors.Is(err, passkeystest.ErrNoCredential) {
 		t.Errorf("Get for another RP ID: err = %v, want ErrNoCredential", err)
 	}
 }

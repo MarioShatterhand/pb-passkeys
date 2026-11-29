@@ -14,7 +14,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 // withStepUp is the default configuration: a second passkey needs a step-up.
@@ -64,7 +64,7 @@ func (s *testServer) stepUpVerify(token string, credential []byte) (int, []byte)
 }
 
 // stepUp runs a whole step-up and returns the step-up token.
-func (s *testServer) stepUp(auth *testauthn.Authenticator, token string) string {
+func (s *testServer) stepUp(auth *passkeystest.Authenticator, token string) string {
 	s.t.Helper()
 
 	status, body := s.stepUpVerify(token, s.assert(auth, s.stepUpOptions(token), testOrigin))
@@ -100,7 +100,7 @@ func TestStepUpCeremony(t *testing.T) {
 	alice, token := s.newRecord("members", "alice@example.com")
 
 	// The first passkey needs no step-up: there is nothing to step up with.
-	phone := testauthn.New()
+	phone := passkeystest.New()
 	s.register(phone, token, "Phone")
 
 	status, body := s.post("/api/passkeys/members/step-up/options", token, nil)
@@ -193,7 +193,7 @@ func TestStepUpCeremony(t *testing.T) {
 	}
 
 	// register/verify needs no token of its own: the challenge carries the permission.
-	if status, body := s.registerVerify(token, s.attest(testauthn.New(), creation, testOrigin), "Laptop"); status != http.StatusOK {
+	if status, body := s.registerVerify(token, s.attest(passkeystest.New(), creation, testOrigin), "Laptop"); status != http.StatusOK {
 		t.Fatalf("register/verify: status %d, body %s", status, body)
 	}
 
@@ -212,7 +212,7 @@ func TestSecondPasskeyNeedsStepUp(t *testing.T) {
 	alice, aliceToken := s.newRecord("members", "alice@example.com")
 	_, bobToken := s.newRecord("members", "bob@example.com")
 
-	alicePhone, bobPhone := testauthn.New(), testauthn.New()
+	alicePhone, bobPhone := passkeystest.New(), passkeystest.New()
 	s.register(alicePhone, aliceToken, "Phone")
 	s.register(bobPhone, bobToken, "Phone")
 
@@ -277,7 +277,7 @@ func TestStepUpTokenConcurrentUse(t *testing.T) {
 	s := newTestServer(t, withStepUp)
 	_, token := s.newRecord("members", "alice@example.com")
 
-	phone := testauthn.New()
+	phone := passkeystest.New()
 	s.register(phone, token, "Phone")
 
 	stepUpToken := s.stepUp(phone, token)
@@ -318,7 +318,7 @@ func TestStepUpRejected(t *testing.T) {
 	_, bobToken := s.newRecord("members", "bob@example.com")
 	_, noPasskeyToken := s.newRecord("members", "erin@example.com")
 
-	alicePhone, bobPhone := testauthn.New(), testauthn.New()
+	alicePhone, bobPhone := passkeystest.New(), passkeystest.New()
 	s.register(alicePhone, aliceToken, "Phone")
 	s.register(bobPhone, bobToken, "Phone")
 
@@ -441,8 +441,8 @@ func TestStepUpSkippedForNewCredential(t *testing.T) {
 	s := newTestServer(t, func(c *Config) { c.StepUp.SkipForNewCredential = true })
 	alice, token := s.newRecord("members", "alice@example.com")
 
-	s.register(testauthn.New(), token, "Phone")
-	s.register(testauthn.New(), token, "Laptop")
+	s.register(passkeystest.New(), token, "Phone")
+	s.register(passkeystest.New(), token, "Laptop")
 
 	if records, _ := s.module.ListCredentials(alice); len(records) != 2 {
 		t.Errorf("passkeys = %d, want 2", len(records))
@@ -453,10 +453,10 @@ func TestStepUpSkippedForNewCredential(t *testing.T) {
 func TestEnrollmentNeedsNoStepUp(t *testing.T) {
 	s := newTestServer(t, withStepUp)
 	alice, token := s.newRecord("members", "alice@example.com")
-	s.register(testauthn.New(), token, "Phone")
+	s.register(passkeystest.New(), token, "Phone")
 
 	issued := s.issue(alice, nil)
-	if status, body := s.enroll(testauthn.New(), issued.Token); status != http.StatusOK {
+	if status, body := s.enroll(passkeystest.New(), issued.Token); status != http.StatusOK {
 		t.Errorf("enroll: status %d, body %s", status, body)
 	}
 }
@@ -469,7 +469,7 @@ func TestStepUpSignCountPolicy(t *testing.T) {
 	})
 	_, token := s.newRecord("members", "alice@example.com")
 
-	phone := testauthn.New()
+	phone := passkeystest.New()
 	s.register(phone, token, "Phone")
 	s.stepUp(phone, token)
 	s.stepUp(phone, token)
@@ -498,7 +498,7 @@ func TestStepUpTokensAreRemovedWithTheirSubject(t *testing.T) {
 	alice, aliceToken := s.newRecord("members", "alice@example.com")
 	bob, bobToken := s.newRecord("members", "bob@example.com")
 
-	alicePhone, bobPhone := testauthn.New(), testauthn.New()
+	alicePhone, bobPhone := passkeystest.New(), passkeystest.New()
 	s.register(alicePhone, aliceToken, "Phone")
 	s.register(bobPhone, bobToken, "Phone")
 	s.stepUp(alicePhone, aliceToken)
@@ -524,7 +524,7 @@ func TestStepUpTokensAreNotLogged(t *testing.T) {
 	s, capture := newLoggedServer(t, withStepUp)
 	_, token := s.newRecord("members", "alice@example.com")
 
-	phone := testauthn.New()
+	phone := passkeystest.New()
 	s.register(phone, token, "Phone")
 
 	used := s.stepUp(phone, token)

@@ -28,7 +28,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Routes `POST {prefix}/{collection}/login/options` and `login/verify`: login with a discoverable passkey, answered with the standard PocketBase auth response. Hooks `OnBeforeLogin`, `OnLoginFailed` and `OnSignCountAnomaly`; `SignCountPolicy` is applied.
 - Routes `POST {prefix}/{collection}/register/options` and `register/verify`: a signed-in user can add a passkey. Hooks `OnRegistrationOptions` and `OnCredentialRegistered`.
 - `internal/ceremony`: registration and discoverable login ceremonies on top of go-webauthn, with the configured user verification policy, algorithms and challenge lifetime.
-- `internal/testauthn`: a software authenticator for tests (ES256, `none` attestation) that produces real WebAuthn registration and assertion responses.
+- Package `passkeystest`: a software authenticator for tests (ES256, `none` attestation) that produces real WebAuthn registration and assertion responses. It is public, so that applications can test their own hooks and routes against real ceremonies.
 - Design: PocketBase MFA behaviour is kept for passkey logins (MFA should be off for passkey collections); the names of the module's collections are fixed after the first start.
 - Design: assumptions about PocketBase v0.40.6 and go-webauthn v0.18.2 verified in source and recorded in `docs/open-questions.md`; the challenge lifetime is set on the go-webauthn session explicitly; passwordless users get `Record.SetRandomPassword()`.
 

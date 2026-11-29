@@ -12,7 +12,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/ceremony"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 const (
@@ -67,7 +67,7 @@ func stored(t *testing.T, s ceremony.Session) ceremony.Session {
 }
 
 // register runs a registration ceremony and returns its outcome.
-func register(t *testing.T, svc *ceremony.Service, auth *testauthn.Authenticator, user *ceremony.User, ceremonyOrigin string) (*ceremony.Credential, error) {
+func register(t *testing.T, svc *ceremony.Service, auth *passkeystest.Authenticator, user *ceremony.User, ceremonyOrigin string) (*ceremony.Credential, error) {
 	t.Helper()
 
 	started, err := svc.BeginRegistration(user)
@@ -75,7 +75,7 @@ func register(t *testing.T, svc *ceremony.Service, auth *testauthn.Authenticator
 		t.Fatalf("BeginRegistration: %v", err)
 	}
 
-	resp, err := auth.Create(testauthn.CreateOptions{
+	resp, err := auth.Create(passkeystest.CreateOptions{
 		RPID:       rpID,
 		Origin:     ceremonyOrigin,
 		Challenge:  started.Challenge,
@@ -89,7 +89,7 @@ func register(t *testing.T, svc *ceremony.Service, auth *testauthn.Authenticator
 }
 
 // mustRegister registers a credential and adds it to the user.
-func mustRegister(t *testing.T, svc *ceremony.Service, auth *testauthn.Authenticator, user *ceremony.User) *ceremony.Credential {
+func mustRegister(t *testing.T, svc *ceremony.Service, auth *passkeystest.Authenticator, user *ceremony.User) *ceremony.Credential {
 	t.Helper()
 
 	cred, err := register(t, svc, auth, user, origin)
@@ -116,7 +116,7 @@ func lookupOf(users ...*ceremony.User) ceremony.UserLookup {
 }
 
 // login runs an authentication ceremony and returns its outcome.
-func login(t *testing.T, svc *ceremony.Service, auth *testauthn.Authenticator, ceremonyOrigin string, lookup ceremony.UserLookup) (*ceremony.LoginResult, error) {
+func login(t *testing.T, svc *ceremony.Service, auth *passkeystest.Authenticator, ceremonyOrigin string, lookup ceremony.UserLookup) (*ceremony.LoginResult, error) {
 	t.Helper()
 
 	started, err := svc.BeginLogin()
@@ -124,7 +124,7 @@ func login(t *testing.T, svc *ceremony.Service, auth *testauthn.Authenticator, c
 		t.Fatalf("BeginLogin: %v", err)
 	}
 
-	resp, err := auth.Get(testauthn.GetOptions{RPID: rpID, Origin: ceremonyOrigin, Challenge: started.Challenge})
+	resp, err := auth.Get(passkeystest.GetOptions{RPID: rpID, Origin: ceremonyOrigin, Challenge: started.Challenge})
 	if err != nil {
 		t.Fatalf("authenticator: %v", err)
 	}
@@ -149,7 +149,7 @@ func wantRejected(t *testing.T, err error, want string) {
 
 func TestRegistrationAndLogin(t *testing.T) {
 	svc := newService(t, nil)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	alice := newUser("record-alice")
 
 	cred := mustRegister(t, svc, auth, alice)
@@ -197,7 +197,7 @@ func TestRegistrationAndLogin(t *testing.T) {
 func TestRegistrationOptions(t *testing.T) {
 	svc := newService(t, func(c *ceremony.Config) { c.Algorithms = []int{-8, -7} })
 	alice := newUser("record-alice")
-	existing := mustRegister(t, svc, testauthn.New(), alice)
+	existing := mustRegister(t, svc, passkeystest.New(), alice)
 
 	started, err := svc.BeginRegistration(alice)
 	if err != nil {
@@ -303,12 +303,12 @@ func TestWrongOriginRejected(t *testing.T) {
 	for _, bad := range []string{"https://evil.example", "https://example.com.evil.example", "http://example.com", "https://example.com:8443"} {
 		t.Run(bad, func(t *testing.T) {
 			svc := newService(t, nil)
-			auth := testauthn.New()
+			auth := passkeystest.New()
 			alice := newUser("record-alice")
 
 			// A separate authenticator: this one keeps the credential it
 			// created even though the server refused it.
-			_, err := register(t, svc, testauthn.New(), alice, bad)
+			_, err := register(t, svc, passkeystest.New(), alice, bad)
 			wantRejected(t, err, "origin")
 
 			mustRegister(t, svc, auth, alice)
@@ -324,7 +324,7 @@ func TestWrongOriginRejected(t *testing.T) {
 func TestUserVerificationEnforced(t *testing.T) {
 	t.Run("registration without UV rejected", func(t *testing.T) {
 		svc := newService(t, nil)
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		auth.UserVerified = false
 
 		_, err := register(t, svc, auth, newUser("record-alice"), origin)
@@ -333,7 +333,7 @@ func TestUserVerificationEnforced(t *testing.T) {
 
 	t.Run("login without UV rejected", func(t *testing.T) {
 		svc := newService(t, nil)
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		alice := newUser("record-alice")
 		mustRegister(t, svc, auth, alice)
 
@@ -345,7 +345,7 @@ func TestUserVerificationEnforced(t *testing.T) {
 
 	t.Run("accepted without UV when only preferred", func(t *testing.T) {
 		svc := newService(t, func(c *ceremony.Config) { c.UserVerification = ceremony.UVPreferred })
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		auth.UserVerified = false
 		alice := newUser("record-alice")
 		mustRegister(t, svc, auth, alice)
@@ -365,7 +365,7 @@ func TestUserVerificationEnforced(t *testing.T) {
 func TestSignCount(t *testing.T) {
 	t.Run("regression is reported", func(t *testing.T) {
 		svc := newService(t, nil)
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		alice := newUser("record-alice")
 		cred := mustRegister(t, svc, auth, alice)
 
@@ -386,7 +386,7 @@ func TestSignCount(t *testing.T) {
 
 	t.Run("equal counter is a regression", func(t *testing.T) {
 		svc := newService(t, nil)
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		alice := newUser("record-alice")
 		cred := mustRegister(t, svc, auth, alice)
 
@@ -404,7 +404,7 @@ func TestSignCount(t *testing.T) {
 
 	t.Run("zero counter of a synced passkey is not a regression", func(t *testing.T) {
 		svc := newService(t, nil)
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		auth.BackupEligible, auth.BackupState, auth.ZeroSignCount = true, true, true
 		alice := newUser("record-alice")
 		cred := mustRegister(t, svc, auth, alice)
@@ -426,7 +426,7 @@ func TestSignCount(t *testing.T) {
 
 	t.Run("backup state is updated from the response", func(t *testing.T) {
 		svc := newService(t, nil)
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		auth.BackupEligible = true
 		alice := newUser("record-alice")
 		mustRegister(t, svc, auth, alice)
@@ -447,7 +447,7 @@ func TestSignCount(t *testing.T) {
 func TestBackupEligibleChangeRejected(t *testing.T) {
 	for _, registeredAs := range []bool{false, true} {
 		svc := newService(t, nil)
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		auth.BackupEligible = registeredAs
 		alice := newUser("record-alice")
 		mustRegister(t, svc, auth, alice)
@@ -462,14 +462,14 @@ func TestBackupEligibleChangeRejected(t *testing.T) {
 func TestChallengeLifetime(t *testing.T) {
 	t.Run("response after ChallengeTTL rejected", func(t *testing.T) {
 		svc := newService(t, func(c *ceremony.Config) { c.ChallengeTTL = 30 * time.Millisecond; c.Timeout = 10 * time.Millisecond })
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		alice := newUser("record-alice")
 
 		started, err := svc.BeginRegistration(alice)
 		if err != nil {
 			t.Fatalf("BeginRegistration: %v", err)
 		}
-		resp, err := auth.Create(testauthn.CreateOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge, UserHandle: alice.Handle})
+		resp, err := auth.Create(passkeystest.CreateOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge, UserHandle: alice.Handle})
 		if err != nil {
 			t.Fatalf("authenticator: %v", err)
 		}
@@ -483,7 +483,7 @@ func TestChallengeLifetime(t *testing.T) {
 	// The browser timeout is only a hint; the ceremony lives as long as ChallengeTTL.
 	t.Run("response after Timeout but within ChallengeTTL accepted", func(t *testing.T) {
 		svc := newService(t, func(c *ceremony.Config) { c.Timeout = 10 * time.Millisecond })
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		alice := newUser("record-alice")
 		mustRegister(t, svc, auth, alice)
 
@@ -491,7 +491,7 @@ func TestChallengeLifetime(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginLogin: %v", err)
 		}
-		resp, err := auth.Get(testauthn.GetOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge})
+		resp, err := auth.Get(passkeystest.GetOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge})
 		if err != nil {
 			t.Fatalf("authenticator: %v", err)
 		}
@@ -505,7 +505,7 @@ func TestChallengeLifetime(t *testing.T) {
 
 	t.Run("expired login rejected", func(t *testing.T) {
 		svc := newService(t, func(c *ceremony.Config) { c.ChallengeTTL = 30 * time.Millisecond; c.Timeout = 10 * time.Millisecond })
-		auth := testauthn.New()
+		auth := passkeystest.New()
 		alice := newUser("record-alice")
 		mustRegister(t, svc, auth, alice)
 
@@ -513,7 +513,7 @@ func TestChallengeLifetime(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginLogin: %v", err)
 		}
-		resp, err := auth.Get(testauthn.GetOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge})
+		resp, err := auth.Get(passkeystest.GetOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge})
 		if err != nil {
 			t.Fatalf("authenticator: %v", err)
 		}
@@ -527,7 +527,7 @@ func TestChallengeLifetime(t *testing.T) {
 
 func TestResponseToAnotherCeremonyRejected(t *testing.T) {
 	svc := newService(t, nil)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	alice := newUser("record-alice")
 	mustRegister(t, svc, auth, alice)
 
@@ -540,7 +540,7 @@ func TestResponseToAnotherCeremonyRejected(t *testing.T) {
 		t.Fatalf("BeginLogin: %v", err)
 	}
 
-	resp, err := auth.Get(testauthn.GetOptions{RPID: rpID, Origin: origin, Challenge: second.Challenge})
+	resp, err := auth.Get(passkeystest.GetOptions{RPID: rpID, Origin: origin, Challenge: second.Challenge})
 	if err != nil {
 		t.Fatalf("authenticator: %v", err)
 	}
@@ -551,7 +551,7 @@ func TestResponseToAnotherCeremonyRejected(t *testing.T) {
 
 func TestLoginLookup(t *testing.T) {
 	svc := newService(t, nil)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	alice := newUser("record-alice")
 	mustRegister(t, svc, auth, alice)
 
@@ -584,14 +584,14 @@ func TestLoginLookup(t *testing.T) {
 
 func TestRegistrationFinishedForAnotherUserRejected(t *testing.T) {
 	svc := newService(t, nil)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	alice, bob := newUser("record-alice"), newUser("record-bob")
 
 	started, err := svc.BeginRegistration(alice)
 	if err != nil {
 		t.Fatalf("BeginRegistration: %v", err)
 	}
-	resp, err := auth.Create(testauthn.CreateOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge, UserHandle: alice.Handle})
+	resp, err := auth.Create(passkeystest.CreateOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge, UserHandle: alice.Handle})
 	if err != nil {
 		t.Fatalf("authenticator: %v", err)
 	}
@@ -604,7 +604,7 @@ func TestAlgorithmNotOfferedRejected(t *testing.T) {
 	// The authenticator creates an ES256 key although only RS256 was offered.
 	svc := newService(t, func(c *ceremony.Config) { c.Algorithms = []int{-257} })
 
-	_, err := register(t, svc, testauthn.New(), newUser("record-alice"), origin)
+	_, err := register(t, svc, passkeystest.New(), newUser("record-alice"), origin)
 	if !errors.Is(err, ceremony.ErrVerification) {
 		t.Fatalf("err = %v, want a verification error", err)
 	}
@@ -632,14 +632,14 @@ func TestMalformedResponsesRejected(t *testing.T) {
 
 func TestChallengeOf(t *testing.T) {
 	svc := newService(t, nil)
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	alice := newUser("record-alice")
 
 	started, err := svc.BeginRegistration(alice)
 	if err != nil {
 		t.Fatalf("BeginRegistration: %v", err)
 	}
-	created, err := auth.Create(testauthn.CreateOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge, UserHandle: alice.Handle})
+	created, err := auth.Create(passkeystest.CreateOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge, UserHandle: alice.Handle})
 	if err != nil {
 		t.Fatalf("authenticator: %v", err)
 	}
@@ -652,7 +652,7 @@ func TestChallengeOf(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginLogin: %v", err)
 	}
-	asserted, err := auth.Get(testauthn.GetOptions{RPID: rpID, Origin: origin, Challenge: loginStarted.Challenge})
+	asserted, err := auth.Get(passkeystest.GetOptions{RPID: rpID, Origin: origin, Challenge: loginStarted.Challenge})
 	if err != nil {
 		t.Fatalf("authenticator: %v", err)
 	}

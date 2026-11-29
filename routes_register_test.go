@@ -19,7 +19,7 @@ import (
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/recovery"
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 const (
@@ -196,7 +196,7 @@ func (s *testServer) registerOptions(token string) creationOptions {
 }
 
 // attest lets the authenticator answer registration options.
-func (s *testServer) attest(auth *testauthn.Authenticator, opts creationOptions, origin string) []byte {
+func (s *testServer) attest(auth *passkeystest.Authenticator, opts creationOptions, origin string) []byte {
 	s.t.Helper()
 
 	handle, err := base64.RawURLEncoding.DecodeString(opts.User.ID)
@@ -204,7 +204,7 @@ func (s *testServer) attest(auth *testauthn.Authenticator, opts creationOptions,
 		s.t.Fatalf("user.id is not base64url: %v", err)
 	}
 
-	resp, err := auth.Create(testauthn.CreateOptions{
+	resp, err := auth.Create(passkeystest.CreateOptions{
 		RPID:       opts.RP.ID,
 		Origin:     origin,
 		Challenge:  opts.Challenge,
@@ -228,7 +228,7 @@ func (s *testServer) registerVerify(token string, credential []byte, name string
 }
 
 // register runs a whole registration ceremony and requires success.
-func (s *testServer) register(auth *testauthn.Authenticator, token, name string) map[string]any {
+func (s *testServer) register(auth *passkeystest.Authenticator, token, name string) map[string]any {
 	s.t.Helper()
 
 	opts := s.registerOptions(token)
@@ -260,7 +260,7 @@ func wantGenericFailure(t *testing.T, status int, body []byte) {
 func TestRegisterCeremony(t *testing.T) {
 	s := newTestServer(t, nil)
 	alice, token := s.newRecord("members", "alice@example.com")
-	auth := testauthn.New()
+	auth := passkeystest.New()
 
 	opts := s.registerOptions(token)
 
@@ -337,21 +337,21 @@ func TestRegisterSecondPasskey(t *testing.T) {
 	s := newTestServer(t, nil)
 	alice, token := s.newRecord("members", "alice@example.com")
 
-	first := s.register(testauthn.New(), token, "Phone")
+	first := s.register(passkeystest.New(), token, "Phone")
 
 	opts := s.registerOptions(token)
 	if len(opts.Exclude) != 1 || opts.Exclude[0].ID != first["credentialId"] {
 		t.Errorf("excludeCredentials = %v, want the first passkey %v", opts.Exclude, first["credentialId"])
 	}
 
-	s.register(testauthn.New(), token, "Laptop")
+	s.register(passkeystest.New(), token, "Laptop")
 
 	n, err := store.CountCredentials(s.app, s.module.names, alice.Collection().Id, alice.Id)
 	if err != nil || n != 2 {
 		t.Errorf("credentials = %d, %v; want 2", n, err)
 	}
 
-	synced := testauthn.New()
+	synced := passkeystest.New()
 	synced.BackupEligible, synced.BackupState, synced.ZeroSignCount = true, true, true
 	synced.Attachment, synced.Transports = "cross-platform", []string{"hybrid", "internal"}
 
@@ -368,13 +368,13 @@ func TestRegisterExistingCredentialIDRejected(t *testing.T) {
 	_, aliceToken := s.newRecord("members", "alice@example.com")
 	_, bobToken := s.newRecord("members", "bob@example.com")
 
-	original := testauthn.New()
+	original := passkeystest.New()
 	s.register(original, aliceToken, "Phone")
 	takenID := original.CredentialIDs()[0]
 
 	for name, token := range map[string]string{"another user": bobToken, "the same user": aliceToken} {
 		t.Run(name, func(t *testing.T) {
-			forger := testauthn.New()
+			forger := passkeystest.New()
 			forger.NextCredentialID = takenID
 
 			opts := s.registerOptions(token)
@@ -394,7 +394,7 @@ func TestRegisterCredentialLimit(t *testing.T) {
 	t.Run("options refused at the limit", func(t *testing.T) {
 		s := newTestServer(t, func(c *Config) { c.MaxCredentialsPerUser = 1 })
 		_, token := s.newRecord("members", "alice@example.com")
-		s.register(testauthn.New(), token, "Phone")
+		s.register(passkeystest.New(), token, "Phone")
 
 		status, body := s.post("/api/passkeys/members/register/options", token, nil)
 		if status != http.StatusBadRequest || strings.TrimSpace(string(body)) != limitBody {
@@ -412,11 +412,11 @@ func TestRegisterCredentialLimit(t *testing.T) {
 
 		first, second := s.registerOptions(token), s.registerOptions(token)
 
-		if status, body := s.registerVerify(token, s.attest(testauthn.New(), first, testOrigin), "One"); status != http.StatusOK {
+		if status, body := s.registerVerify(token, s.attest(passkeystest.New(), first, testOrigin), "One"); status != http.StatusOK {
 			t.Fatalf("first verification: status %d, body %s", status, body)
 		}
 
-		status, body := s.registerVerify(token, s.attest(testauthn.New(), second, testOrigin), "Two")
+		status, body := s.registerVerify(token, s.attest(passkeystest.New(), second, testOrigin), "Two")
 		if status != http.StatusBadRequest || strings.TrimSpace(string(body)) != limitBody {
 			t.Errorf("second verification: status %d, body %s; want the limit error", status, body)
 		}
@@ -501,13 +501,13 @@ func TestRegisterVerifyRejected(t *testing.T) {
 		{
 			name: "response from another origin",
 			run: func(sc scenario) (int, []byte) {
-				return sc.s.registerVerify(sc.aliceToken, sc.s.attest(testauthn.New(), sc.opts, "https://evil.example"), "x")
+				return sc.s.registerVerify(sc.aliceToken, sc.s.attest(passkeystest.New(), sc.opts, "https://evil.example"), "x")
 			},
 		},
 		{
 			name: "response without user verification",
 			run: func(sc scenario) (int, []byte) {
-				auth := testauthn.New()
+				auth := passkeystest.New()
 				auth.UserVerified = false
 
 				return sc.s.registerVerify(sc.aliceToken, sc.s.attest(auth, sc.opts, testOrigin), "x")
@@ -517,7 +517,7 @@ func TestRegisterVerifyRejected(t *testing.T) {
 			// Security invariant 2: a challenge is single-use.
 			name: "response sent twice",
 			run: func(sc scenario) (int, []byte) {
-				credential := sc.s.attest(testauthn.New(), sc.opts, testOrigin)
+				credential := sc.s.attest(passkeystest.New(), sc.opts, testOrigin)
 				if status, body := sc.s.registerVerify(sc.aliceToken, credential, "x"); status != http.StatusOK {
 					sc.s.t.Fatalf("first use: status %d, body %s", status, body)
 				}
@@ -539,7 +539,7 @@ func TestRegisterVerifyRejected(t *testing.T) {
 		{
 			name: "ceremony of another user",
 			run: func(sc scenario) (int, []byte) {
-				return sc.s.registerVerify(sc.bobToken, sc.s.attest(testauthn.New(), sc.opts, testOrigin), "x")
+				return sc.s.registerVerify(sc.bobToken, sc.s.attest(passkeystest.New(), sc.opts, testOrigin), "x")
 			},
 		},
 		{
@@ -548,14 +548,14 @@ func TestRegisterVerifyRejected(t *testing.T) {
 				forged := sc.opts
 				forged.Challenge = base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
 
-				return sc.s.registerVerify(sc.aliceToken, sc.s.attest(testauthn.New(), forged, testOrigin), "x")
+				return sc.s.registerVerify(sc.aliceToken, sc.s.attest(passkeystest.New(), forged, testOrigin), "x")
 			},
 		},
 		{
 			name: "expired ceremony",
 			cfg:  func(c *Config) { c.ChallengeTTL = 40 * time.Millisecond; c.Timeout = 40 * time.Millisecond },
 			run: func(sc scenario) (int, []byte) {
-				credential := sc.s.attest(testauthn.New(), sc.opts, testOrigin)
+				credential := sc.s.attest(passkeystest.New(), sc.opts, testOrigin)
 				time.Sleep(80 * time.Millisecond)
 
 				return sc.s.registerVerify(sc.aliceToken, credential, "x")
@@ -603,11 +603,11 @@ func TestRegisterFailedAttemptConsumesChallenge(t *testing.T) {
 	_, token := s.newRecord("members", "alice@example.com")
 	opts := s.registerOptions(token)
 
-	status, body := s.registerVerify(token, s.attest(testauthn.New(), opts, "https://evil.example"), "x")
+	status, body := s.registerVerify(token, s.attest(passkeystest.New(), opts, "https://evil.example"), "x")
 	wantGenericFailure(t, status, body)
 
 	// The same ceremony, now answered correctly, is gone.
-	status, body = s.registerVerify(token, s.attest(testauthn.New(), opts, testOrigin), "x")
+	status, body = s.registerVerify(token, s.attest(passkeystest.New(), opts, testOrigin), "x")
 	wantGenericFailure(t, status, body)
 
 	if n := s.count(DefaultChallengesCollection); n != 0 {
@@ -622,7 +622,7 @@ func TestRegisterNameValidation(t *testing.T) {
 	t.Run("too long", func(t *testing.T) {
 		opts := s.registerOptions(token)
 
-		status, body := s.registerVerify(token, s.attest(testauthn.New(), opts, testOrigin), strings.Repeat("x", 65))
+		status, body := s.registerVerify(token, s.attest(passkeystest.New(), opts, testOrigin), strings.Repeat("x", 65))
 		if status != http.StatusBadRequest || !strings.Contains(string(body), "name is too long") {
 			t.Errorf("status %d, body %s; want the name error", status, body)
 		}
@@ -631,7 +631,7 @@ func TestRegisterNameValidation(t *testing.T) {
 	t.Run("64 characters of any script accepted", func(t *testing.T) {
 		name := strings.Repeat("ż", 64)
 
-		if got := s.register(testauthn.New(), token, name); got["name"] != name {
+		if got := s.register(passkeystest.New(), token, name); got["name"] != name {
 			t.Errorf("name = %v, want it stored unchanged", got["name"])
 		}
 	})
@@ -725,7 +725,7 @@ func TestCredentialRegisteredHook(t *testing.T) {
 			return e.Next()
 		})
 
-		s.register(testauthn.New(), token, "Phone")
+		s.register(passkeystest.New(), token, "Phone")
 
 		if got == nil {
 			t.Fatal("the hook did not run")
@@ -744,7 +744,7 @@ func TestCredentialRegisteredHook(t *testing.T) {
 		})
 
 		opts := s.registerOptions(token)
-		status, body := s.registerVerify(token, s.attest(testauthn.New(), opts, testOrigin), "Phone")
+		status, body := s.registerVerify(token, s.attest(passkeystest.New(), opts, testOrigin), "Phone")
 		wantGenericFailure(t, status, body)
 
 		if n := s.count(DefaultCredentialsCollection); n != 0 {

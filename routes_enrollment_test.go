@@ -14,7 +14,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/store"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 const invalidStatus = `{"valid":false}`
@@ -77,7 +77,7 @@ func (s *testServer) enrollVerify(token string, credential []byte) (int, []byte)
 }
 
 // enroll runs a whole enrollment and returns the answer of register/verify.
-func (s *testServer) enroll(auth *testauthn.Authenticator, token string) (int, []byte) {
+func (s *testServer) enroll(auth *passkeystest.Authenticator, token string) (int, []byte) {
 	s.t.Helper()
 
 	return s.enrollVerify(token, s.attest(auth, s.mustEnrollOptions(token), testOrigin))
@@ -170,7 +170,7 @@ func TestEnrollmentCeremony(t *testing.T) {
 		t.Errorf("status reveals more than the purpose and the expiry: %s", status)
 	}
 
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	opts := s.mustEnrollOptions(issued.Token)
 
 	challenges, err := s.app.FindAllRecords(DefaultChallengesCollection)
@@ -240,7 +240,7 @@ func TestEnrollmentInvalidTokensLookTheSame(t *testing.T) {
 	}
 
 	used := s.issue(alice, nil)
-	if status, body := s.enroll(testauthn.New(), used.Token); status != http.StatusOK {
+	if status, body := s.enroll(passkeystest.New(), used.Token); status != http.StatusOK {
 		t.Fatalf("enroll: status %d, body %s", status, body)
 	}
 
@@ -264,7 +264,7 @@ func TestEnrollmentInvalidTokensLookTheSame(t *testing.T) {
 
 	// A registration that was started while its token was still good.
 	startedThenRevoked := s.issue(alice, nil)
-	pendingAuth := testauthn.New()
+	pendingAuth := passkeystest.New()
 	pending := s.attest(pendingAuth, s.mustEnrollOptions(startedThenRevoked.Token), testOrigin)
 	if err := s.module.RevokeEnrollment(s.app, startedThenRevoked.ID); err != nil {
 		t.Fatalf("RevokeEnrollment: %v", err)
@@ -294,7 +294,7 @@ func TestEnrollmentInvalidTokensLookTheSame(t *testing.T) {
 			status, body := s.enrollOptions(token, nil)
 			wantGenericFailure(t, status, body)
 
-			credential := s.attest(testauthn.New(), s.mustEnrollOptions(valid.Token), testOrigin)
+			credential := s.attest(passkeystest.New(), s.mustEnrollOptions(valid.Token), testOrigin)
 			if name == "revoked after a start" {
 				credential = pending
 			}
@@ -315,7 +315,7 @@ func TestEnrollmentInvalidTokensLookTheSame(t *testing.T) {
 	}
 
 	// And the valid one still works after all of the above.
-	if status, body := s.enroll(testauthn.New(), valid.Token); status != http.StatusOK {
+	if status, body := s.enroll(passkeystest.New(), valid.Token); status != http.StatusOK {
 		t.Errorf("enroll with the valid token: status %d, body %s", status, body)
 	}
 }
@@ -343,7 +343,7 @@ func TestEnrollmentStatusNeverConsumes(t *testing.T) {
 		t.Errorf("status changed the enrollment row")
 	}
 
-	if status, body := s.enroll(testauthn.New(), issued.Token); status != http.StatusOK {
+	if status, body := s.enroll(passkeystest.New(), issued.Token); status != http.StatusOK {
 		t.Errorf("enroll after status calls: status %d, body %s", status, body)
 	}
 }
@@ -492,8 +492,8 @@ func TestEnrollmentTokenUsedOnlyOnce(t *testing.T) {
 		alice, _ := s.newRecord("members", "alice@example.com")
 		issued := s.issue(alice, nil)
 
-		first := s.attest(testauthn.New(), s.mustEnrollOptions(issued.Token), testOrigin)
-		second := s.attest(testauthn.New(), s.mustEnrollOptions(issued.Token), testOrigin)
+		first := s.attest(passkeystest.New(), s.mustEnrollOptions(issued.Token), testOrigin)
+		second := s.attest(passkeystest.New(), s.mustEnrollOptions(issued.Token), testOrigin)
 
 		if status, body := s.enrollVerify(issued.Token, first); status != http.StatusOK {
 			t.Fatalf("first verify: status %d, body %s", status, body)
@@ -519,7 +519,7 @@ func TestEnrollmentTokenUsedOnlyOnce(t *testing.T) {
 
 		responses := make([][]byte, ceremonies)
 		for i := range responses {
-			responses[i] = s.attest(testauthn.New(), s.mustEnrollOptions(issued.Token), testOrigin)
+			responses[i] = s.attest(passkeystest.New(), s.mustEnrollOptions(issued.Token), testOrigin)
 		}
 
 		var (
@@ -561,9 +561,9 @@ func TestEnrollmentRevokeExisting(t *testing.T) {
 	alice, oldToken := s.newRecord("members", "alice@example.com")
 	bob, bobToken := s.newRecord("members", "bob@example.com")
 
-	oldAuth := testauthn.New()
+	oldAuth := passkeystest.New()
 	s.register(oldAuth, oldToken, "Lost phone")
-	s.register(testauthn.New(), bobToken, "Bob's phone")
+	s.register(passkeystest.New(), bobToken, "Bob's phone")
 	s.addRecoveryCode(alice, "AAAAAA")
 	s.addRecoveryCode(bob, "BBBBBB")
 
@@ -581,7 +581,7 @@ func TestEnrollmentRevokeExisting(t *testing.T) {
 		t.Fatalf("the old session ended before the reset was completed")
 	}
 
-	newAuth := testauthn.New()
+	newAuth := passkeystest.New()
 
 	status, body := s.enrollVerify(issued.Token, s.attest(newAuth, opts, testOrigin))
 	if status != http.StatusOK {
@@ -630,7 +630,7 @@ func TestEnrollmentKeepsExistingByDefault(t *testing.T) {
 	s := newTestServer(t, func(c *Config) { c.MaxCredentialsPerUser = 2 })
 	alice, token := s.newRecord("members", "alice@example.com")
 
-	oldAuth := testauthn.New()
+	oldAuth := passkeystest.New()
 	s.register(oldAuth, token, "Phone")
 	s.addRecoveryCode(alice, "AAAAAA")
 
@@ -641,7 +641,7 @@ func TestEnrollmentKeepsExistingByDefault(t *testing.T) {
 		t.Errorf("excludeCredentials = %v, want the existing passkey", opts.Exclude)
 	}
 
-	if status, body := s.enrollVerify(issued.Token, s.attest(testauthn.New(), opts, testOrigin)); status != http.StatusOK {
+	if status, body := s.enrollVerify(issued.Token, s.attest(passkeystest.New(), opts, testOrigin)); status != http.StatusOK {
 		t.Fatalf("register/verify: status %d, body %s", status, body)
 	}
 
@@ -665,7 +665,7 @@ func TestEnrollmentKeepsExistingByDefault(t *testing.T) {
 
 	// ...but not to one that replaces.
 	reset := s.issue(alice, func(r *EnrollmentRequest) { r.RevokeExisting = true })
-	if status, body := s.enroll(testauthn.New(), reset.Token); status != http.StatusOK {
+	if status, body := s.enroll(passkeystest.New(), reset.Token); status != http.StatusOK {
 		t.Errorf("reset at the limit: status %d, body %s", status, body)
 	}
 	if records, _ := s.module.ListCredentials(alice); len(records) != 1 {
@@ -684,28 +684,28 @@ func TestEnrollmentChallengeIsBoundToItsToken(t *testing.T) {
 	forBob := s.issue(bob, nil)
 
 	t.Run("started with a token, finished with a session", func(t *testing.T) {
-		credential := s.attest(testauthn.New(), s.mustEnrollOptions(first.Token), testOrigin)
+		credential := s.attest(passkeystest.New(), s.mustEnrollOptions(first.Token), testOrigin)
 
 		status, body := s.registerVerify(sessionToken, credential, "x")
 		wantGenericFailure(t, status, body)
 	})
 
 	t.Run("started with a session, finished with a token", func(t *testing.T) {
-		credential := s.attest(testauthn.New(), s.registerOptions(sessionToken), testOrigin)
+		credential := s.attest(passkeystest.New(), s.registerOptions(sessionToken), testOrigin)
 
 		status, body := s.enrollVerify(first.Token, credential)
 		wantGenericFailure(t, status, body)
 	})
 
 	t.Run("finished with another token of the same user", func(t *testing.T) {
-		credential := s.attest(testauthn.New(), s.mustEnrollOptions(first.Token), testOrigin)
+		credential := s.attest(passkeystest.New(), s.mustEnrollOptions(first.Token), testOrigin)
 
 		status, body := s.enrollVerify(second.Token, credential)
 		wantGenericFailure(t, status, body)
 	})
 
 	t.Run("finished with the token of another user", func(t *testing.T) {
-		credential := s.attest(testauthn.New(), s.mustEnrollOptions(first.Token), testOrigin)
+		credential := s.attest(passkeystest.New(), s.mustEnrollOptions(first.Token), testOrigin)
 
 		status, body := s.enrollVerify(forBob.Token, credential)
 		wantGenericFailure(t, status, body)
@@ -727,7 +727,7 @@ func TestEnrollmentChallengeIsBoundToItsToken(t *testing.T) {
 func TestEnrollmentCompletedHookCanRefuse(t *testing.T) {
 	s := newTestServer(t, nil)
 	alice, oldToken := s.newRecord("members", "alice@example.com")
-	s.register(testauthn.New(), oldToken, "Phone")
+	s.register(passkeystest.New(), oldToken, "Phone")
 
 	refuse := true
 
@@ -741,7 +741,7 @@ func TestEnrollmentCompletedHookCanRefuse(t *testing.T) {
 
 	issued := s.issue(alice, func(r *EnrollmentRequest) { r.RevokeExisting = true })
 
-	status, body := s.enroll(testauthn.New(), issued.Token)
+	status, body := s.enroll(passkeystest.New(), issued.Token)
 	wantGenericFailure(t, status, body)
 
 	if records, _ := s.module.ListCredentials(alice); len(records) != 1 || records[0].GetString(store.FieldName) != "Phone" {
@@ -756,7 +756,7 @@ func TestEnrollmentCompletedHookCanRefuse(t *testing.T) {
 
 	refuse = false
 
-	if status, body := s.enroll(testauthn.New(), issued.Token); status != http.StatusOK {
+	if status, body := s.enroll(passkeystest.New(), issued.Token); status != http.StatusOK {
 		t.Errorf("second try: status %d, body %s", status, body)
 	}
 }
@@ -868,7 +868,7 @@ func TestIssueEnrollmentInTransaction(t *testing.T) {
 	}
 
 	// A user who never had a password or a session enrolls and is signed in.
-	status, body := s.enroll(testauthn.New(), issued.Token)
+	status, body := s.enroll(passkeystest.New(), issued.Token)
 	if status != http.StatusOK {
 		t.Fatalf("enroll: status %d, body %s", status, body)
 	}
@@ -910,7 +910,7 @@ func TestRevokeEnrollment(t *testing.T) {
 
 	// A used token stays "used".
 	used := s.issue(alice, nil)
-	if status, body := s.enroll(testauthn.New(), used.Token); status != http.StatusOK {
+	if status, body := s.enroll(passkeystest.New(), used.Token); status != http.StatusOK {
 		t.Fatalf("enroll: status %d, body %s", status, body)
 	}
 	if err := s.module.RevokeEnrollment(s.app, used.ID); err != nil {
@@ -928,10 +928,10 @@ func TestRevokeAllCredentials(t *testing.T) {
 	bob, bobToken := s.newRecord("members", "bob@example.com")
 	carol, _ := s.newRecord("partners", "carol@example.com")
 
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	s.register(auth, oldToken, "Phone")
-	s.register(testauthn.New(), oldToken, "Laptop")
-	s.register(testauthn.New(), bobToken, "Bob's phone")
+	s.register(passkeystest.New(), oldToken, "Laptop")
+	s.register(passkeystest.New(), bobToken, "Bob's phone")
 	s.addRecoveryCode(alice, "AAAAAA")
 
 	if err := s.module.RevokeAllCredentials(s.app, alice); err != nil {
@@ -1035,7 +1035,7 @@ func TestEnrollmentSecretsAreNotLogged(t *testing.T) {
 		t.Fatalf("options: %v", err)
 	}
 
-	status, body = s.enrollVerify(issued.Token, s.attest(testauthn.New(), opts, testOrigin))
+	status, body = s.enrollVerify(issued.Token, s.attest(passkeystest.New(), opts, testOrigin))
 	if status != http.StatusOK {
 		t.Fatalf("verify: status %d, body %s", status, body)
 	}

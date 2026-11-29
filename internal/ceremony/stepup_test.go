@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	"github.com/MarioShatterhand/pb-passkeys/internal/ceremony"
-	"github.com/MarioShatterhand/pb-passkeys/internal/testauthn"
+	"github.com/MarioShatterhand/pb-passkeys/passkeystest"
 )
 
 // stepUp starts a step-up for user and lets auth answer it.
-func stepUp(t *testing.T, svc *ceremony.Service, auth *testauthn.Authenticator, user *ceremony.User, ceremonyOrigin string) (ceremony.Session, []byte) {
+func stepUp(t *testing.T, svc *ceremony.Service, auth *passkeystest.Authenticator, user *ceremony.User, ceremonyOrigin string) (ceremony.Session, []byte) {
 	t.Helper()
 
 	started, err := svc.BeginStepUp(user)
@@ -18,7 +18,7 @@ func stepUp(t *testing.T, svc *ceremony.Service, auth *testauthn.Authenticator, 
 		t.Fatalf("BeginStepUp: %v", err)
 	}
 
-	resp, err := auth.Get(testauthn.GetOptions{RPID: rpID, Origin: ceremonyOrigin, Challenge: started.Challenge})
+	resp, err := auth.Get(passkeystest.GetOptions{RPID: rpID, Origin: ceremonyOrigin, Challenge: started.Challenge})
 	if err != nil {
 		t.Fatalf("authenticator: %v", err)
 	}
@@ -29,9 +29,9 @@ func stepUp(t *testing.T, svc *ceremony.Service, auth *testauthn.Authenticator, 
 func TestStepUp(t *testing.T) {
 	svc := newService(t, nil)
 	alice := newUser("alice-handle-01")
-	auth := testauthn.New()
+	auth := passkeystest.New()
 	first := mustRegister(t, svc, auth, alice)
-	mustRegister(t, svc, testauthn.New(), alice)
+	mustRegister(t, svc, passkeystest.New(), alice)
 
 	started, err := svc.BeginStepUp(alice)
 	if err != nil {
@@ -81,7 +81,7 @@ func TestStepUpRejected(t *testing.T) {
 	svc := newService(t, nil)
 
 	alice, bob := newUser("alice-handle-01"), newUser("bob-handle-0001")
-	aliceAuth, bobAuth := testauthn.New(), testauthn.New()
+	aliceAuth, bobAuth := passkeystest.New(), passkeystest.New()
 	mustRegister(t, svc, aliceAuth, alice)
 	mustRegister(t, svc, bobAuth, bob)
 
@@ -112,12 +112,12 @@ func TestStepUpRejected(t *testing.T) {
 			t.Fatalf("BeginStepUp: %v", err)
 		}
 
-		later := testauthn.New()
+		later := passkeystest.New()
 		withNew := *alice
 		withNew.Credentials = append([]ceremony.Credential(nil), alice.Credentials...)
 		mustRegister(t, svc, later, &withNew)
 
-		resp, err := later.Get(testauthn.GetOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge})
+		resp, err := later.Get(passkeystest.GetOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge})
 		if err != nil {
 			t.Fatalf("authenticator: %v", err)
 		}
@@ -132,7 +132,7 @@ func TestStepUpRejected(t *testing.T) {
 			t.Fatalf("BeginLogin: %v", err)
 		}
 
-		resp, err := aliceAuth.Get(testauthn.GetOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge})
+		resp, err := aliceAuth.Get(passkeystest.GetOptions{RPID: rpID, Origin: origin, Challenge: started.Challenge})
 		if err != nil {
 			t.Fatalf("authenticator: %v", err)
 		}
